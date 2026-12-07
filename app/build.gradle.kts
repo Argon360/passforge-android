@@ -17,8 +17,22 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val releaseKeystorePath = System.getenv("PASSFORGE_KEYSTORE_PATH")
+    val releaseKeystoreFile = releaseKeystorePath?.let(::file)
+    if (releaseKeystoreFile != null && releaseKeystoreFile.exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = System.getenv("PASSFORGE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PASSFORGE_KEY_ALIAS")
+                keyPassword = System.getenv("PASSFORGE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
