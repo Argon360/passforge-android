@@ -1,0 +1,271 @@
+package com.passforge.app.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.passforge.app.security.KeystoreHelper
+import com.passforge.core.crypto.Base64Codec
+import com.passforge.core.crypto.KdfParams
+import com.passforge.core.crypto.KeyDerivation
+import com.passforge.core.sync.GitSyncConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
+
+private val Context.dataStore by preferencesDataStore(name = "passforge_prefs")
+
+enum class AppLockMode {
+    None,
+    MasterPassword,
+    PinCode,
+    Biometric
+}
+
+enum class ThemeMode {
+    System,
+    Dark,
+    Light
+}
+
+data class PassForgeSettings(
+    val appLockMode: AppLockMode = AppLockMode.MasterPassword,
+    val autoLockSeconds: Int = 60,
+    val hasPinConfigured: Boolean = false,
+    val hasExtraPassword: Boolean = false,
+    val clipboardClearSeconds: Int = 60,
+    val copyTotpOnAutofill: Boolean = true,
+    val autosavePromptEnabled: Boolean = true,
+    val allowScreenshots: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.Dark,
+    val aliasDefaultDomain: String = "alias.local",
+    val gitRemoteUrl: String = "",
+    val gitBranch: String = "main",
+    val gitUsername: String = "git",
+    val hasGitToken: Boolean = false,
+    val lastGitSyncAt: Long = 0L,
+    val lastGitSyncStatus: String = "Never synced",
+    val sealedRootKeyBase64: String? = null
+)
+
+class AppPreferences(private val context: Context) {
+    private object Keys {
+        val LOCK_MODE = stringPreferencesKey("lock_mode")
+        val AUTO_LOCK_SEC = intPreferencesKey("auto_lock_sec")
+        val PIN_SALT = stringPreferencesKey("pin_salt")
+        val PIN_VERIFIER = stringPreferencesKey("pin_verifier")
+        val EXTRA_PW_SALT = stringPreferencesKey("extra_pw_salt")
+        val EXTRA_PW_VERIFIER = stringPreferencesKey("extra_pw_verifier")
+        val CLIPBOARD_SEC = intPreferencesKey("clipboard_sec")
+        val COPY_TOTP_AUTOFILL = booleanPreferencesKey("copy_totp_autofill")
+        val AUTOSAVE_PROMPT = booleanPreferencesKey("autosave_prompt")
+        val ALLOW_SCREENSHOTS = booleanPreferencesKey("allow_screenshots")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ALIAS_DOMAIN = stringPreferencesKey("alias_domain")
+        val GIT_REMOTE_URL = stringPreferencesKey("git_remote_url")
+        val GIT_BRANCH = stringPreferencesKey("git_branch")
+        val GIT_USERNAME = stringPreferencesKey("git_username")
+        val GIT_TOKEN_SEALED = stringPreferencesKey("git_token_sealed")
+        val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
+        val LAST_SYNC_STATUS = stringPreferencesKey("last_sync_status")
+        val SEALED_ROOT_KEY = stringPreferencesKey("sealed_root_key")
+        val LAST_UNLOCK_AT = longPreferencesKey("last_unlock_at")
+    }
+
+    val settingsFlow: Flow<PassForgeSettings> = context.dataStore.data.map { prefs ->
+        PassForgeSettings(
+            appLockMode = prefs[Keys.LOCK_MODE]?.let { runCatching { AppLockMode.valueOf(it) }.getOrNull() }
+                ?: AppLockMode.MasterPassword,
+            autoLockSeconds = prefs[Keys.AUTO_LOCK_SEC] ?: 60,
+            hasPinConfigured = !prefs[Keys.PIN_VERIFIER].isNullOrBlank(),
+            hasExtraPassword = !prefs[Keys.EXTRA_PW_VERIFIER].isNullOrBlank(),
+            clipboardClearSeconds = prefs[Keys.CLIPBOARD_SEC] ?: 60,
+            copyTotpOnAutofill = prefs[Keys.COPY_TOTP_AUTOFILL] ?: true,
+            autosavePromptEnabled = prefs[Keys.AUTOSAVE_PROMPT] ?: true,
+            allowScreenshots = prefs[Keys.ALLOW_SCREENSHOTS] ?: false,
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.Dark,
+            aliasDefaultDomain = prefs[Keys.ALIAS_DOMAIN] ?: "alias.local",
+            gitRemoteUrl = prefs[Keys.GIT_REMOTE_URL].orEmpty(),
+            gitBranch = prefs[Keys.GIT_BRANCH]?.ifBlank { "main" } ?: "main",
+            gitUsername = prefs[Keys.GIT_USERNAME]?.ifBlank { "git" } ?: "git",
+            hasGitToken = !prefs[Keys.GIT_TOKEN_SEALED].isNullOrBlank(),
+            lastGitSyncAt = prefs[Keys.LAST_SYNC_AT] ?: 0L,
+            lastGitSyncStatus = prefs[Keys.LAST_SYNC_STATUS] ?: "Never synced",
+            sealedRootKeyBase64 = prefs[Keys.SEALED_ROOT_KEY]
+        )
+    }
+
+    suspend fun setLockMode(mode: AppLockMode) {
+        context.dataStore.edit { it[Keys.LOCK_MODE] = mode.name }
+    }
+
+    suspend fun setAutoLockSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.AUTO_LOCK_SEC] = seconds }
+    }
+
+    suspend fun savePin(pin: String) {
+        val params = KdfParams.createDefault(iterations = 2, memoryKb = 16384, parallelism = 1)
+        val key = KeyDerivation.deriveMasterKey(pin.toCharArray(), params)
+        val verifier = try {
+            KeyDerivation.computeKeyVerifier(key)
+        } finally {
+            key.clear()
+        }
+        val paramsJson = "${params.algorithm}:${params.saltBase64}:${params.iterations}:${params.memoryKb}:${params.parallelism}"
+        context.dataStore.edit {
+            it[Keys.PIN_SALT] = paramsJson
+            it[Keys.PIN_VERIFIER] = verifier
+        }
+    }
+
+    suspend fun verifyPin(pin: String): Boolean {
+        val prefs = context.dataStore.data.first()
+        val encodedParams = prefs[Keys.PIN_SALT] ?: return false
+        val expected = prefs[Keys.PIN_VERIFIER] ?: return false
+        val parts = encodedParams.split(":")
+        if (parts.size != 5) return false
+        val params = KdfParams(parts[0], parts[1], parts[2].toInt(), parts[3].toInt(), parts[4].toInt())
+        val key = KeyDerivation.deriveMasterKey(pin.toCharArray(), params)
+        return try {
+            val actual = KeyDerivation.computeKeyVerifier(key)
+            MessageDigest.isEqual(actual.encodeToByteArray(), expected.encodeToByteArray())
+        } finally {
+            key.clear()
+        }
+    }
+
+    suspend fun clearPin() {
+        context.dataStore.edit {
+            it.remove(Keys.PIN_SALT)
+            it.remove(Keys.PIN_VERIFIER)
+            if (it[Keys.LOCK_MODE] == AppLockMode.PinCode.name) {
+                it[Keys.LOCK_MODE] = AppLockMode.MasterPassword.name
+            }
+        }
+    }
+
+    suspend fun setExtraPassword(extraPassword: String?) {
+        if (extraPassword.isNullOrBlank()) {
+            context.dataStore.edit {
+                it.remove(Keys.EXTRA_PW_SALT)
+                it.remove(Keys.EXTRA_PW_VERIFIER)
+            }
+            return
+        }
+        val params = KdfParams.createDefault(iterations = 2, memoryKb = 32768, parallelism = 1)
+        val key = KeyDerivation.deriveMasterKey(extraPassword.toCharArray(), params)
+        val verifier = try {
+            KeyDerivation.computeKeyVerifier(key)
+        } finally {
+            key.clear()
+        }
+        val paramsJson = "${params.algorithm}:${params.saltBase64}:${params.iterations}:${params.memoryKb}:${params.parallelism}"
+        context.dataStore.edit {
+            it[Keys.EXTRA_PW_SALT] = paramsJson
+            it[Keys.EXTRA_PW_VERIFIER] = verifier
+        }
+    }
+
+    suspend fun verifyExtraPassword(extraPassword: String): Boolean {
+        val prefs = context.dataStore.data.first()
+        val encodedParams = prefs[Keys.EXTRA_PW_SALT] ?: return true
+        val expected = prefs[Keys.EXTRA_PW_VERIFIER] ?: return true
+        val parts = encodedParams.split(":")
+        if (parts.size != 5) return false
+        val params = KdfParams(parts[0], parts[1], parts[2].toInt(), parts[3].toInt(), parts[4].toInt())
+        val key = KeyDerivation.deriveMasterKey(extraPassword.toCharArray(), params)
+        return try {
+            val actual = KeyDerivation.computeKeyVerifier(key)
+            MessageDigest.isEqual(actual.encodeToByteArray(), expected.encodeToByteArray())
+        } finally {
+            key.clear()
+        }
+    }
+
+    suspend fun setSealedRootKey(rawRootKey: ByteArray?) {
+        context.dataStore.edit { prefs ->
+            if (rawRootKey == null) {
+                prefs.remove(Keys.SEALED_ROOT_KEY)
+            } else {
+                prefs[Keys.SEALED_ROOT_KEY] = KeystoreHelper.sealBytes(rawRootKey)
+            }
+        }
+    }
+
+    suspend fun unsealRootKey(): ByteArray? {
+        val sealed = context.dataStore.data.first()[Keys.SEALED_ROOT_KEY] ?: return null
+        return runCatching { KeystoreHelper.unsealBytes(sealed) }.getOrNull()
+    }
+
+    suspend fun setClipboardClearSeconds(seconds: Int) {
+        context.dataStore.edit { it[Keys.CLIPBOARD_SEC] = seconds }
+    }
+
+    suspend fun setCopyTotpOnAutofill(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COPY_TOTP_AUTOFILL] = enabled }
+    }
+
+    suspend fun setAutosavePromptEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTOSAVE_PROMPT] = enabled }
+    }
+
+    suspend fun setAllowScreenshots(allowed: Boolean) {
+        context.dataStore.edit { it[Keys.ALLOW_SCREENSHOTS] = allowed }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAliasDefaultDomain(domain: String) {
+        context.dataStore.edit { it[Keys.ALIAS_DOMAIN] = domain.trim().ifEmpty { "alias.local" } }
+    }
+
+    suspend fun saveGitConfig(remoteUrl: String, branch: String, username: String, token: String?) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.GIT_REMOTE_URL] = remoteUrl.trim()
+            prefs[Keys.GIT_BRANCH] = branch.trim().ifEmpty { "main" }
+            prefs[Keys.GIT_USERNAME] = username.trim().ifEmpty { "git" }
+            if (token != null) {
+                if (token.isBlank()) {
+                    prefs.remove(Keys.GIT_TOKEN_SEALED)
+                } else {
+                    prefs[Keys.GIT_TOKEN_SEALED] = KeystoreHelper.sealString(token.trim())
+                }
+            }
+        }
+    }
+
+    suspend fun loadGitSyncConfig(): GitSyncConfig {
+        val prefs = context.dataStore.data.first()
+        val sealedToken = prefs[Keys.GIT_TOKEN_SEALED]
+        val token = if (!sealedToken.isNullOrBlank()) {
+            runCatching { KeystoreHelper.unsealString(sealedToken) }.getOrDefault("")
+        } else ""
+        return GitSyncConfig(
+            remoteUrl = prefs[Keys.GIT_REMOTE_URL].orEmpty(),
+            branch = prefs[Keys.GIT_BRANCH]?.ifBlank { "main" } ?: "main",
+            username = prefs[Keys.GIT_USERNAME]?.ifBlank { "git" } ?: "git",
+            token = token
+        )
+    }
+
+    suspend fun recordGitSyncStatus(timestamp: Long, status: String) {
+        context.dataStore.edit {
+            it[Keys.LAST_SYNC_AT] = timestamp
+            it[Keys.LAST_SYNC_STATUS] = status
+        }
+    }
+
+    suspend fun recordBackgroundTimestamp(timestamp: Long) {
+        context.dataStore.edit { it[Keys.LAST_UNLOCK_AT] = timestamp }
+    }
+
+    suspend fun getBackgroundTimestamp(): Long =
+        context.dataStore.data.first()[Keys.LAST_UNLOCK_AT] ?: 0L
+}

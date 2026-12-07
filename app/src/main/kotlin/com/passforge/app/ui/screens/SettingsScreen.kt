@@ -1,0 +1,498 @@
+package com.passforge.app.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.passforge.app.data.AppLockMode
+import com.passforge.app.data.AppPreferences
+import com.passforge.app.data.PassForgeSettings
+import com.passforge.app.data.ThemeMode
+import com.passforge.app.data.VaultAuthState
+import com.passforge.app.data.VaultRepository
+import com.passforge.app.security.KeystoreHelper
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    settings: PassForgeSettings,
+    unlocked: VaultAuthState.Unlocked,
+    prefs: AppPreferences,
+    repo: VaultRepository
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var gitUrl by remember(settings.gitRemoteUrl) { mutableStateOf(settings.gitRemoteUrl) }
+    var gitBranch by remember(settings.gitBranch) { mutableStateOf(settings.gitBranch) }
+    var gitUser by remember(settings.gitUsername) { mutableStateOf(settings.gitUsername) }
+    var gitToken by remember { mutableStateOf("") }
+    var syncing by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    var aliasDomain by remember(settings.aliasDefaultDomain) { mutableStateOf(settings.aliasDefaultDomain) }
+
+    var showPinDialog by remember { mutableStateOf(false) }
+    var showExtraPwDialog by remember { mutableStateOf(false) }
+    var showChangeMasterDialog by remember { mutableStateOf(false) }
+    var showExportEncDialog by remember { mutableStateOf(false) }
+    var showImportEncDialog by remember { mutableStateOf<String?>(null) }
+
+    val primaryVaultId = unlocked.vaults.firstOrNull { it.isPrimary }?.id ?: unlocked.vaults.firstOrNull()?.id.orEmpty()
+
+    var pendingExportText by remember { mutableStateOf<String?>(null) }
+    val createDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val content = pendingExportText
+        pendingExportText = null
+        if (uri != null && content != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { it.write(content.encodeToByteArray()) }
+            }.onSuccess { statusBanner = "Backup exported successfully." }
+                .onFailure { statusBanner = "Export error: ${it.message}" }
+        }
+    }
+
+    val importEncLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+            }.onSuccess { text -> showImportEncDialog = text }
+                .onFailure { statusBanner = "Could not read file: ${it.message}" }
+        }
+    }
+
+    val importCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && primaryVaultId.isNotEmpty()) {
+            scope.launch {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
+                }.getOrDefault("")
+                repo.importCsvIntoVault(text, primaryVaultId)
+                    .onSuccess { count -> statusBanner = "Imported $count login(s) from CSV." }
+                    .onFailure { statusBanner = "CSV import error: ${it.message}" }
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Settings & Git Sync") }) }
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            statusBanner?.let {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(it, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.secondary)
+                }
+            }
+
+            // 1. Private Encrypted Git Sync
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Private Git Encrypted Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Only AES-256-GCM encrypted envelopes & chunks are committed/pushed. No plaintext ever leaves your device.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = gitUrl,
+                        onValueChange = { gitUrl = it },
+                        label = { Text("Private Git HTTPS URL") },
+                        placeholder = { Text("https://github.com/you/private-vault.git") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = gitBranch, onValueChange = { gitBranch = it }, label = { Text("Branch") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = gitUser, onValueChange = { gitUser = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(
+                        value = gitToken,
+                        onValueChange = { gitToken = it },
+                        label = { Text(if (settings.hasGitToken) "Personal Access Token (saved — enter to replace)" else "Personal Access Token (PAT)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
+                                    gitToken = ""
+                                    statusBanner = "Git sync settings saved (PAT sealed in Android Keystore)."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Save Config") }
+
+                        Button(
+                            enabled = !syncing,
+                            onClick = {
+                                syncing = true
+                                scope.launch {
+                                    prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
+                                    gitToken = ""
+                                    val res = repo.syncWithGit()
+                                    syncing = false
+                                    statusBanner = res.fold(
+                                        onSuccess = { it },
+                                        onFailure = { "Sync failed: ${it.message}" }
+                                    )
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (syncing) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else {
+                                Icon(Icons.Default.CloudSync, null, modifier = Modifier.padding(end = 6.dp))
+                                Text("Sync Now")
+                            }
+                        }
+                    }
+                    val lastTime = if (settings.lastGitSyncAt > 0L) DateFormat.getDateTimeInstance().format(Date(settings.lastGitSyncAt)) else "Never"
+                    Text("Last sync: $lastTime • ${settings.lastGitSyncStatus}", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            // 2. App Lock & Security
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("App Lock & Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val bioSupported = remember { KeystoreHelper.isBiometricAvailable(context) }
+                        AppLockMode.entries.forEach { mode ->
+                            val enabled = when (mode) {
+                                AppLockMode.Biometric -> bioSupported
+                                AppLockMode.PinCode -> settings.hasPinConfigured
+                                else -> true
+                            }
+                            FilterChip(
+                                selected = settings.appLockMode == mode,
+                                enabled = enabled,
+                                onClick = { scope.launch { prefs.setLockMode(mode) } },
+                                label = { Text(mode.name) }
+                            )
+                        }
+                    }
+
+                    Text("Auto-lock timeout", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Immediate", 60 to "1 min", 300 to "5 min", 3600 to "1 hr").forEach { (sec, label) ->
+                            FilterChip(
+                                selected = settings.autoLockSeconds == sec,
+                                onClick = { scope.launch { prefs.setAutoLockSeconds(sec) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showPinDialog = true }, modifier = Modifier.weight(1f)) {
+                            Text(if (settings.hasPinConfigured) "Change PIN" else "Set PIN")
+                        }
+                        OutlinedButton(onClick = { showExtraPwDialog = true }, modifier = Modifier.weight(1f)) {
+                            Text(if (settings.hasExtraPassword) "Extra Password On" else "Set Extra Password")
+                        }
+                    }
+                    OutlinedButton(onClick = { showChangeMasterDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Lock, null, modifier = Modifier.padding(end = 6.dp))
+                        Text("Change Master Password")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Allow Screenshots & Recents Preview")
+                            Text("Off = FLAG_SECURE blocks screen capture", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = settings.allowScreenshots,
+                            onCheckedChange = { scope.launch { prefs.setAllowScreenshots(it) } }
+                        )
+                    }
+                }
+            }
+
+            // 3. Autofill & Clipboard
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Autofill & Clipboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            }.onFailure { statusBanner = "Open Android Settings > Passwords & Autofill to select PassForge." }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Set PassForge as Android Autofill Service") }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Autosave prompt on login")
+                        Switch(checked = settings.autosavePromptEnabled, onCheckedChange = { scope.launch { prefs.setAutosavePromptEnabled(it) } })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Auto-copy 2FA code on autofill")
+                        Switch(checked = settings.copyTotpOnAutofill, onCheckedChange = { scope.launch { prefs.setCopyTotpOnAutofill(it) } })
+                    }
+
+                    Text("Clear clipboard automatically", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Never", 60 to "1 min", 180 to "3 min").forEach { (sec, label) ->
+                            FilterChip(
+                                selected = settings.clipboardClearSeconds == sec,
+                                onClick = { scope.launch { prefs.setClipboardClearSeconds(sec) } },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. Import / Export, Alias Domain, Theme
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Import, Export & Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showExportEncDialog = true }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Upload, null, modifier = Modifier.padding(end = 4.dp))
+                            Text("Export Enc")
+                        }
+                        OutlinedButton(onClick = { importEncLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Download, null, modifier = Modifier.padding(end = 4.dp))
+                            Text("Import Enc")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                repo.exportCsv().onSuccess { csv ->
+                                    pendingExportText = csv
+                                    createDocLauncher.launch("passforge-export.csv")
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Export CSV") }
+                        OutlinedButton(onClick = { importCsvLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
+                            Text("Import CSV")
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = aliasDomain,
+                            onValueChange = { aliasDomain = it },
+                            label = { Text("Default Alias Domain") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = {
+                            scope.launch {
+                                prefs.setAliasDefaultDomain(aliasDomain)
+                                statusBanner = "Alias domain saved."
+                            }
+                        }) { Text("Save") }
+                    }
+
+                    Text("Theme", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.themeMode == mode,
+                                onClick = { scope.launch { prefs.setThemeMode(mode) } },
+                                label = { Text(mode.name) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showPinDialog) {
+        var pin by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            title = { Text("Set App Lock PIN") },
+            text = {
+                OutlinedTextField(value = pin, onValueChange = { pin = it }, label = { Text("PIN (4+ digits)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pin.length >= 4) {
+                        scope.launch {
+                            prefs.savePin(pin)
+                            prefs.setLockMode(AppLockMode.PinCode)
+                            showPinDialog = false
+                            statusBanner = "PIN lock enabled."
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    if (settings.hasPinConfigured) {
+                        TextButton(onClick = { scope.launch { prefs.clearPin(); showPinDialog = false } }) { Text("Remove") }
+                    }
+                    TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+                }
+            }
+        )
+    }
+
+    if (showExtraPwDialog) {
+        var extra by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showExtraPwDialog = false },
+            title = { Text("Extra Password") },
+            text = {
+                OutlinedTextField(value = extra, onValueChange = { extra = it }, label = { Text("Extra password (blank removes)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        prefs.setExtraPassword(extra.takeIf { it.isNotBlank() })
+                        showExtraPwDialog = false
+                        statusBanner = if (extra.isBlank()) "Extra password removed." else "Extra password set."
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showExtraPwDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showChangeMasterDialog) {
+        var newPw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showChangeMasterDialog = false },
+            title = { Text("Change Master Password") },
+            text = {
+                OutlinedTextField(value = newPw, onValueChange = { newPw = it }, label = { Text("New Master Password (8+ chars)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        repo.changeMasterPassword(newPw).onSuccess {
+                            showChangeMasterDialog = false
+                            statusBanner = "Master password updated."
+                        }.onFailure { statusBanner = it.message }
+                    }
+                }) { Text("Update") }
+            },
+            dismissButton = { TextButton(onClick = { showChangeMasterDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showExportEncDialog) {
+        var pw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showExportEncDialog = false },
+            title = { Text("Encrypted Backup Password") },
+            text = {
+                OutlinedTextField(value = pw, onValueChange = { pw = it }, label = { Text("Backup encryption password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    repo.exportEncryptedBackup(pw).onSuccess { json ->
+                        showExportEncDialog = false
+                        pendingExportText = json
+                        createDocLauncher.launch("passforge-backup.passforge.enc.json")
+                    }.onFailure { statusBanner = it.message }
+                }) { Text("Export") }
+            },
+            dismissButton = { TextButton(onClick = { showExportEncDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    showImportEncDialog?.let { jsonText ->
+        var pw by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showImportEncDialog = null },
+            title = { Text("Decrypt Backup File") },
+            text = {
+                OutlinedTextField(value = pw, onValueChange = { pw = it }, label = { Text("Backup password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        repo.importEncryptedBackup(jsonText, pw).onSuccess { count ->
+                            showImportEncDialog = null
+                            statusBanner = "Restored $count item(s) from encrypted backup."
+                        }.onFailure { statusBanner = "Import failed: ${it.message}" }
+                    }
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = { showImportEncDialog = null }) { Text("Cancel") } }
+        )
+    }
+}
