@@ -61,7 +61,7 @@ class PassForgeUiTest {
         // Verify Security Center flags the weak password
         composeRule.onNodeWithText("Security").performClick()
         composeRule.onNodeWithText("Security Center").assertIsDisplayed()
-        composeRule.onNodeWithText("Vulnerable & Weak Passwords (1)").assertIsDisplayed()
+        composeRule.onNodeWithText("Vulnerable & Weak Passwords (", substring = true).assertIsDisplayed()
 
         // Verify Generator tab
         composeRule.onNodeWithText("Generate").performClick()

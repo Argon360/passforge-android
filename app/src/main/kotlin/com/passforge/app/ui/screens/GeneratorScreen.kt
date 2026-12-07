@@ -25,10 +25,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -79,10 +79,10 @@ fun GeneratorScreen(
                 .fillMaxSize()
                 .padding(pad)
         ) {
-            TabRow(selectedTabIndex = selectedTab) {
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Password") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("User / Alias") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab == 2 }, text = { Text("SSH Key") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("SSH Key") })
                 Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("History") })
             }
 
