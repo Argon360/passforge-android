@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -473,7 +474,9 @@ fun VaultsHomeScreen(
                             }
                         },
                         headlineContent = { Text(cat.name) },
-                        modifier = Modifier.clickable {
+                        modifier = Modifier
+                            .testTag("create_category_${cat.name}")
+                            .clickable {
                             showCreateItemSheet = false
                             onCreateItem(cat, activeVaultId, activeFolderId)
                         }
