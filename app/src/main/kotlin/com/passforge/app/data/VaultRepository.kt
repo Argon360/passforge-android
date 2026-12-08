@@ -515,7 +515,12 @@ class VaultRepository(
 
             persistSnapshotToDb(result.mergedSnapshot)
             if (rootKey != null) refreshUnlockedState()
-            val msg = "Synced: ${result.mergedSnapshot.items.count { !it.deleted }} items"
+            val activeCount = result.mergedSnapshot.items.count { !it.deleted }
+            val msg = if (result.pushedFiles > 0) {
+                "Pushed ${result.pushedFiles} encrypted files ($activeCount items)"
+            } else {
+                "Private repo up to date ($activeCount items)"
+            }
             prefs.recordGitSyncStatus(System.currentTimeMillis(), msg)
             msg
         }.onFailure { err ->

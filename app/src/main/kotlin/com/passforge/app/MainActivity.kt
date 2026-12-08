@@ -16,8 +16,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -118,6 +120,7 @@ class MainActivity : FragmentActivity() {
                     is VaultAuthState.Unlocked -> {
                         var currentTab by remember { mutableIntStateOf(0) }
                         var route by remember { mutableStateOf<AppRoute>(AppRoute.MainTabs) }
+                        var isPushingGit by remember { mutableStateOf(false) }
 
                         when (val r = route) {
                             AppRoute.MainTabs -> {
@@ -168,7 +171,37 @@ class MainActivity : FragmentActivity() {
                                                 onDeleteFolder = { fId -> scope.launch { app.repository.deleteFolder(fId) } },
                                                 onEmptyTrash = { scope.launch { app.repository.emptyTrash() } },
                                                 onCopyQuickSecret = { label, value -> copyWithToast(label, value, true) },
-                                                onLockApp = { scope.launch { app.repository.lock() } }
+                                                onLockApp = { scope.launch { app.repository.lock() } },
+                                                isSyncingGit = isPushingGit,
+                                                onPushToRepo = {
+                                                    if (!isPushingGit) {
+                                                        isPushingGit = true
+                                                        scope.launch {
+                                                            val res = app.repository.syncWithGit()
+                                                            isPushingGit = false
+                                                            res.fold(
+                                                                onSuccess = { msg ->
+                                                                    snackbarHostState.showSnackbar(msg)
+                                                                },
+                                                                onFailure = { err ->
+                                                                    val errMsg = err.message ?: "Push failed"
+                                                                    if (errMsg.contains("Configure", ignoreCase = true)) {
+                                                                        val action = snackbarHostState.showSnackbar(
+                                                                            message = errMsg,
+                                                                            actionLabel = "Settings",
+                                                                            duration = SnackbarDuration.Long
+                                                                        )
+                                                                        if (action == SnackbarResult.ActionPerformed) {
+                                                                            currentTab = 3
+                                                                        }
+                                                                    } else {
+                                                                        snackbarHostState.showSnackbar("Push failed: $errMsg")
+                                                                    }
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             )
 
                                             1 -> SecurityCenterScreen(

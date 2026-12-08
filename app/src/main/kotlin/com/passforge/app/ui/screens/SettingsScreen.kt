@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
@@ -198,8 +198,8 @@ fun SettingsScreen(
                         ) {
                             if (syncing) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             else {
-                                Icon(Icons.Default.CloudSync, null, modifier = Modifier.padding(end = 6.dp))
-                                Text("Sync Now")
+                                Icon(Icons.Default.CloudUpload, null, modifier = Modifier.padding(end = 6.dp))
+                                Text("Push to Repo")
                             }
                         }
                     }

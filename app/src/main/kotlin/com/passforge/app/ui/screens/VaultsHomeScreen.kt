@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -135,7 +137,9 @@ fun VaultsHomeScreen(
     onDeleteFolder: (String) -> Unit,
     onEmptyTrash: () -> Unit,
     onCopyQuickSecret: (String, String) -> Unit,
-    onLockApp: () -> Unit
+    onLockApp: () -> Unit,
+    isSyncingGit: Boolean = false,
+    onPushToRepo: () -> Unit = {}
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -327,6 +331,20 @@ fun VaultsHomeScreen(
                     actions = {
                         if (selection == VaultScopeSelection.Trash && filteredItems.isNotEmpty()) {
                             TextButton(onClick = onEmptyTrash) { Text("Empty") }
+                        }
+                        IconButton(
+                            onClick = onPushToRepo,
+                            enabled = !isSyncingGit,
+                            modifier = Modifier.testTag("push_repo_button")
+                        ) {
+                            if (isSyncingGit) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(Icons.Default.CloudUpload, contentDescription = "Push to Private Repo")
+                            }
                         }
                         Box {
                             IconButton(onClick = { showSortMenu = true }) {

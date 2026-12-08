@@ -6,7 +6,10 @@ import com.passforge.core.crypto.EncryptedPasswordHistoryEnvelope
 import com.passforge.core.crypto.EncryptedVaultEnvelope
 import com.passforge.core.crypto.VaultManifest
 import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.api.ResetCommand
+import org.eclipse.jgit.lib.ObjectId
 import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.RemoteRefUpdate
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import java.io.File
 
@@ -57,16 +60,21 @@ object GitSyncEngine {
         } else null
 
         val branchRef = "refs/heads/${config.branch}"
-        val git = openOrCloneRepo(repoDir, config, creds, branchRef)
+        val git = openOrInitRepo(repoDir, config)
         git.use { g ->
             var pulledCount = 0
-            if (hasOriginRemote(g) && remoteHasBranch(g, branchRef, creds)) {
-                val pullCmd = g.pull()
-                    .setRemote("origin")
-                    .setRemoteBranchName(config.branch)
-                creds?.let { pullCmd.setCredentialsProvider(it) }
-                val res = pullCmd.call()
-                if (res.isSuccessful) pulledCount++
+            var remoteHeadBefore: ObjectId? = null
+            if (hasOriginRemote(g)) {
+                val remoteRefId = fetchRemoteBranch(g, config.branch, creds)
+                if (remoteRefId != null) {
+                    remoteHeadBefore = remoteRefId
+                    // Ensure local branch points cleanly to origin/<branch> before merging JSON envelopes in Kotlin,
+                    // preventing JGit text-merge conflict markers inside encrypted .enc.json files.
+                    checkoutOrResetBranch(g, config.branch, remoteRefId)
+                    pulledCount = 1
+                } else if (g.repository.resolve("HEAD") != null) {
+                    ensureOnBranch(g, config.branch)
+                }
             }
 
             val remoteSnapshot = readSnapshotFromDir(repoDir)
@@ -74,12 +82,14 @@ object GitSyncEngine {
             val written = writeSnapshotToDir(repoDir, merged)
 
             g.add().addFilepattern(".").call()
+            g.add().setUpdate(true).addFilepattern(".").call()
             val status = g.status().call()
             val hasChanges = status.added.isNotEmpty() ||
                 status.changed.isNotEmpty() ||
                 status.modified.isNotEmpty() ||
                 status.untracked.isNotEmpty() ||
-                status.removed.isNotEmpty()
+                status.removed.isNotEmpty() ||
+                status.missing.isNotEmpty()
 
             val commitMsg = "PassForge encrypted sync (${merged.vaults.size} vaults, ${merged.items.size} items)"
             if (hasChanges) {
@@ -87,18 +97,34 @@ object GitSyncEngine {
                     .setAuthor(config.authorName, config.authorEmail)
                     .setMessage(commitMsg)
                     .call()
-                if (hasOriginRemote(g)) {
-                    val pushCmd = g.push()
-                        .setRemote("origin")
-                        .setRefSpecs(RefSpec("HEAD:$branchRef"))
-                    creds?.let { pushCmd.setCredentialsProvider(it) }
-                    pushCmd.call()
+            }
+
+            val localHeadAfter = g.repository.resolve("HEAD")
+            val needsPush = hasOriginRemote(g) && localHeadAfter != null && localHeadAfter != remoteHeadBefore
+            var pushedCount = if (hasChanges) written else 0
+
+            if (needsPush) {
+                val pushCmd = g.push()
+                    .setRemote("origin")
+                    .setRefSpecs(RefSpec("HEAD:$branchRef"))
+                creds?.let { pushCmd.setCredentialsProvider(it) }
+                val pushResults = pushCmd.call()
+                pushResults.forEach { pr ->
+                    pr.remoteUpdates.forEach { update ->
+                        val st = update.status
+                        if (st != RemoteRefUpdate.Status.OK && st != RemoteRefUpdate.Status.UP_TO_DATE) {
+                            error("Git push rejected (${st.name}): ${update.message ?: "check remote/token"}")
+                        }
+                    }
+                }
+                if (pushedCount == 0) {
+                    pushedCount = written
                 }
             }
 
             GitSyncResult(
                 pulledFiles = pulledCount,
-                pushedFiles = if (hasChanges) written else 0,
+                pushedFiles = pushedCount,
                 mergedSnapshot = merged,
                 commitMessage = commitMsg
             )
@@ -123,65 +149,79 @@ object GitSyncEngine {
             ?: error("Remote repository does not contain a PassForge manifest.json")
     }
 
-    private fun openOrCloneRepo(
-        repoDir: File,
-        config: GitSyncConfig,
-        creds: UsernamePasswordCredentialsProvider?,
-        branchRef: String
-    ): Git {
+    private fun openOrInitRepo(repoDir: File, config: GitSyncConfig): Git {
         val gitDir = File(repoDir, ".git")
-        if (gitDir.exists()) {
-            val g = Git.open(repoDir)
-            if (config.remoteUrl.isNotBlank()) {
-                g.repository.config.apply {
-                    setString("remote", "origin", "url", config.remoteUrl)
-                    save()
-                }
-            }
-            return g
+        val git = if (gitDir.exists()) {
+            Git.open(repoDir)
+        } else {
+            repoDir.mkdirs()
+            Git.init()
+                .setDirectory(repoDir)
+                .setInitialBranch(config.branch)
+                .call()
         }
-
-        repoDir.mkdirs()
         if (config.remoteUrl.isNotBlank()) {
-            val lsCmd = Git.lsRemoteRepository().setRemote(config.remoteUrl).setHeads(true)
-            creds?.let { lsCmd.setCredentialsProvider(it) }
-            val remoteRefs = runCatching { lsCmd.call() }.getOrDefault(emptyList())
-            if (remoteRefs.any { it.name == branchRef }) {
-                val cloneCmd = Git.cloneRepository()
-                    .setURI(config.remoteUrl)
-                    .setDirectory(repoDir)
-                    .setBranchesToClone(listOf(branchRef))
-                    .setBranch(branchRef)
-                creds?.let { cloneCmd.setCredentialsProvider(it) }
-                return cloneCmd.call()
-            }
-        }
-
-        val initialized = Git.init()
-            .setDirectory(repoDir)
-            .setInitialBranch(config.branch)
-            .call()
-        if (config.remoteUrl.isNotBlank()) {
-            initialized.repository.config.apply {
+            git.repository.config.apply {
                 setString("remote", "origin", "url", config.remoteUrl)
                 save()
             }
         }
-        return initialized
+        return git
     }
 
     private fun hasOriginRemote(git: Git): Boolean =
         git.repository.config.getString("remote", "origin", "url")?.isNotBlank() == true
 
-    private fun remoteHasBranch(
+    private fun fetchRemoteBranch(
         git: Git,
-        branchRef: String,
+        branchName: String,
         creds: UsernamePasswordCredentialsProvider?
-    ): Boolean {
+    ): ObjectId? {
+        val branchRef = "refs/heads/$branchName"
         val lsCmd = git.lsRemote().setRemote("origin").setHeads(true)
         creds?.let { lsCmd.setCredentialsProvider(it) }
-        val refs = runCatching { lsCmd.call() }.getOrDefault(emptyList())
-        return refs.any { it.name == branchRef }
+        val refs = lsCmd.call()
+        if (refs.none { it.name == branchRef }) {
+            return null
+        }
+        val fetchCmd = git.fetch()
+            .setRemote("origin")
+            .setRefSpecs(RefSpec("+$branchRef:refs/remotes/origin/$branchName"))
+        creds?.let { fetchCmd.setCredentialsProvider(it) }
+        val fetchRes = fetchCmd.call()
+        return fetchRes.getAdvertisedRef(branchRef)?.objectId
+            ?: git.repository.resolve("refs/remotes/origin/$branchName")
+    }
+
+    private fun checkoutOrResetBranch(git: Git, branchName: String, targetId: ObjectId) {
+        git.clean().setCleanDirectories(true).setForce(true).call()
+        val branchExists = git.repository.findRef("refs/heads/$branchName") != null
+        if (branchExists) {
+            if (git.repository.branch != branchName) {
+                git.checkout().setName(branchName).setForced(true).call()
+            }
+            git.reset()
+                .setMode(ResetCommand.ResetType.HARD)
+                .setRef(targetId.name)
+                .call()
+        } else {
+            git.checkout()
+                .setCreateBranch(true)
+                .setName(branchName)
+                .setStartPoint(targetId.name)
+                .setForced(true)
+                .call()
+        }
+    }
+
+    private fun ensureOnBranch(git: Git, branchName: String) {
+        if (git.repository.branch != branchName) {
+            val branchExists = git.repository.findRef("refs/heads/$branchName") != null
+            git.checkout()
+                .setCreateBranch(!branchExists)
+                .setName(branchName)
+                .call()
+        }
     }
 
     fun readSnapshotFromDir(dir: File): EncryptedSyncSnapshot? {

@@ -33,6 +33,7 @@ import com.passforge.core.transfer.ImportExportEngine
 import com.passforge.core.transfer.PlainBackupBundle
 import org.eclipse.jgit.api.Git
 import org.junit.Assert.assertArrayEquals
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -280,5 +281,83 @@ class PassForgeCoreTest {
         val restored = ImportExportEngine.importEncrypted(backupText, "backup-pw".toCharArray()).getOrThrow()
         assertEquals(1, restored.items.size)
         assertEquals("Proton", restored.items.single().title)
+    }
+
+    @Test
+    fun `manual git push handles remote readme init and unpushed local commits`() {
+        val bareDir = Files.createTempDirectory("pf-bare-readme").toFile()
+        val seedDir = Files.createTempDirectory("pf-seed-git").toFile()
+        val deviceDir = Files.createTempDirectory("pf-device-git").toFile()
+        val verifyDir = Files.createTempDirectory("pf-verify-git").toFile()
+        try {
+            Git.init().setBare(true).setDirectory(bareDir).setInitialBranch("main").call().close()
+            // Simulate a GitHub repo initialized with a README.md commit (unrelated history)
+            Git.init().setDirectory(seedDir).setInitialBranch("main").call().use { seedGit ->
+                seedGit.repository.config.apply {
+                    setString("remote", "origin", "url", bareDir.toURI().toString())
+                    save()
+                }
+                File(seedDir, "README.md").writeText("# Private PassForge Vault\n")
+                seedGit.add().addFilepattern("README.md").call()
+                seedGit.commit().setAuthor("Init", "init@local").setMessage("Initial README").call()
+                seedGit.push().setRemote("origin").call()
+            }
+
+            val (manifest, rootKey) = VaultCrypto.initializeVaultSystem("push-pw".toCharArray(), fastTestKdf())
+            val vault = Vault(id = "v1", name = "Main", isPrimary = true, createdAt = 10L, updatedAt = 10L)
+            val (vaultEnv, vaultKey) = VaultCrypto.encryptVault(rootKey, vault)
+            val item1 = VaultItem(
+                id = "i1",
+                vaultId = "v1",
+                title = "Bank",
+                content = ItemContent.Login(username = "u1", password = "SecretPush#1"),
+                createdAt = 11L,
+                updatedAt = 11L
+            )
+            val (itemEnv1, _) = VaultCrypto.encryptItem(vaultKey, item1)
+            val config = GitSyncConfig(remoteUrl = bareDir.toURI().toString(), branch = "main")
+
+            // Push succeeds cleanly on top of README.md commit
+            val res1 = GitSyncEngine.syncWithRemote(
+                repoDir = deviceDir,
+                localSnapshot = EncryptedSyncSnapshot(manifest, listOf(vaultEnv), emptyList(), listOf(itemEnv1)),
+                config = config
+            ).getOrThrow()
+            assertTrue(res1.pushedFiles > 0)
+
+            // Update item + create second item, then verify push carries both changes to remote
+            val item2 = VaultItem(
+                id = "i2",
+                vaultId = "v1",
+                title = "Email",
+                content = ItemContent.Login(username = "u2", password = "SecretPush#2"),
+                createdAt = 20L,
+                updatedAt = 20L
+            )
+            val (itemEnv1Updated, _) = VaultCrypto.encryptItem(vaultKey, item1.copy(title = "Bank Updated", updatedAt = 21L))
+            val (itemEnv2, _) = VaultCrypto.encryptItem(vaultKey, item2)
+            val res2 = GitSyncEngine.syncWithRemote(
+                repoDir = deviceDir,
+                localSnapshot = EncryptedSyncSnapshot(
+                    manifest,
+                    listOf(vaultEnv),
+                    emptyList(),
+                    listOf(itemEnv1Updated, itemEnv2)
+                ),
+                config = config
+            ).getOrThrow()
+            assertTrue(res2.pushedFiles > 0)
+
+            val cloned = GitSyncEngine.cloneSnapshot(verifyDir, config).getOrThrow()
+            assertEquals(2, cloned.items.size)
+            val (_, decVKey) = VaultCrypto.decryptVault(rootKey, cloned.vaults.single())
+            val titles = cloned.items.map { VaultCrypto.decryptItem(decVKey, it).first.title }.toSet()
+            assertEquals(setOf("Bank Updated", "Email"), titles)
+        } finally {
+            bareDir.deleteRecursively()
+            seedDir.deleteRecursively()
+            deviceDir.deleteRecursively()
+            verifyDir.deleteRecursively()
+        }
     }
 }

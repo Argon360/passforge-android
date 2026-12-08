@@ -116,8 +116,8 @@ The Security Center audits all active (non-trashed) Login items:
    * **Branch** (e.g., `main`)
    * **Username** (e.g., `git` or your Git username)
    * **Personal Access Token (PAT)** (encrypted at rest using Android Keystore)
-3. Tap **Save Config** or **Sync Now**.
-   * PassForge pulls any remote changes, merges by item `updatedAt` timestamp (preserving deletions via encrypted tombstones), commits encrypted `*.enc.json` / `*.enc` files, and pushes to your private remote.
+3. Tap **Save Config** or **Push to Repo** (you can also tap the **Cloud Upload / Push to Private Repo** button in the top bar of **Vaults** anytime after making changes).
+   * PassForge fetches remote encrypted state, merges by item `updatedAt` timestamp (preserving deletions via encrypted tombstones), commits all encrypted `*.enc.json` / `*.enc` files, and pushes them to your private remote.
 
 ### App Lock & Privacy
 * **Lock Mode:** Choose **Biometric**, **PinCode**, **MasterPassword**, or **None**.
