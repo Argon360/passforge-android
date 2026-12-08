@@ -103,6 +103,31 @@ jobs:
         if: always()
         run: rm -f "${{ runner.temp }}/passforge-release.jks"
 
+      - name: Build release notes from CHANGELOG.md
+        id: notes
+        run: |
+          VERSION="${{ steps.meta.outputs.version_name }}"
+          NOTES_FILE="${{ runner.temp }}/release-notes.md"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { capture=1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md > "$NOTES_FILE" || true
+
+          if [ ! -s "$NOTES_FILE" ]; then
+            {
+              echo "### Changes"
+              git log -n 5 --pretty=format:"- %s (%h)"
+            } > "$NOTES_FILE"
+          fi
+
+          {
+            echo ""
+            echo "---"
+            echo "Version: \`v${VERSION}\` (versionCode \`${{ steps.meta.outputs.version_code }}\`) | Variant: \`${{ steps.package.outputs.variant }}\` | Commit: \`${GITHUB_SHA::7}\`"
+            echo "Full history: [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)"
+          } >> "$NOTES_FILE"
+
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -118,11 +143,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          NOTES_FILE="${{ runner.temp }}/release-notes.md"
           gh release create "$TAG" \
             "${{ steps.package.outputs.apk_path }}" \
             "${{ steps.package.outputs.sha_path }}" \
             --title "PassForge ${TAG}" \
-            --notes "Automated verified build from commit \`${GITHUB_SHA}\` (core unit tests passed, variant: \`${{ steps.package.outputs.variant }}\`)." \
+            --notes-file "$NOTES_FILE" \
             --verify-tag || \
           gh release upload "$TAG" \
             "${{ steps.package.outputs.apk_path }}" \
@@ -134,15 +160,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES=$(printf "Automated verified build from \`main\` commit \`%s\`.\n- Version: \`v%s\` (versionCode \`%s\`)\n- Variant: \`%s\`\n- Core unit tests: Passed" \
-            "${GITHUB_SHA}" \
-            "${{ steps.meta.outputs.version_name }}" \
-            "${{ steps.meta.outputs.version_code }}" \
-            "${{ steps.package.outputs.variant }}")
+          NOTES_FILE="${{ runner.temp }}/release-notes.md"
+          NEW_APK="${{ steps.package.outputs.apk_name }}"
+          NEW_SHA="${{ steps.package.outputs.apk_name }}.sha256"
           if gh release view latest >/dev/null 2>&1; then
+            OLD_ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+            for ASSET in $OLD_ASSETS; do
+              if [ "$ASSET" != "$NEW_APK" ] && [ "$ASSET" != "$NEW_SHA" ]; then
+                gh release delete-asset latest "$ASSET" -y || true
+              fi
+            done
             gh release edit latest \
-              --title "PassForge Latest (v${{ steps.meta.outputs.version_name }})" \
-              --notes "$NOTES"
+              --title "PassForge v${{ steps.meta.outputs.version_name }}" \
+              --notes-file "$NOTES_FILE"
             gh release upload latest \
               "${{ steps.package.outputs.apk_path }}" \
               "${{ steps.package.outputs.sha_path }}" \
@@ -151,7 +181,7 @@ jobs:
             gh release create latest \
               "${{ steps.package.outputs.apk_path }}" \
               "${{ steps.package.outputs.sha_path }}" \
-              --title "PassForge Latest (v${{ steps.meta.outputs.version_name }})" \
-              --notes "$NOTES" \
+              --title "PassForge v${{ steps.meta.outputs.version_name }}" \
+              --notes-file "$NOTES_FILE" \
               --target main
           fi

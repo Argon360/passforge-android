@@ -13,8 +13,8 @@ import com.passforge.core.crypto.VaultManifest
 import java.io.File
 
 /**
- * Local SQLite database storing ONLY AES-256-GCM encrypted envelopes and wrapped keys.
- * Matches Proton Pass's zero-plaintext persistence model.
+ * Local SQLite database storing AES-256-GCM encrypted envelopes and wrapped keys.
+ * Plaintext secrets are never persisted to disk.
  */
 class EncryptedVaultDatabase(private val context: Context) :
     SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {

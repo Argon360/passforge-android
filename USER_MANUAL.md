@@ -1,6 +1,6 @@
-# PassForge Android — Complete User Manual
+# PassForge Android User Manual
 
-PassForge is an open, zero-knowledge, paywall-free password manager for Android modeled on Proton Pass's cryptographic architecture, with encrypted private Git repository sync.
+PassForge is an open-source, offline-first password manager for Android using client-side AES-256-GCM encryption and optional encrypted sync over a private Git repository.
 
 ---
 

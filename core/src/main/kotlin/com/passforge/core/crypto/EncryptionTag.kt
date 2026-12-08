@@ -2,8 +2,8 @@ package com.passforge.core.crypto
 
 /**
  * Domain-separated Additional Authenticated Data (AAD) tags for AES-256-GCM.
- * Mirrors Proton Pass's context-binding tags so ciphertext from one domain
- * (e.g. a vault key) cannot be replayed or substituted in another (e.g. an item key).
+ * Binds each ciphertext to its usage context so a key or payload from one
+ * domain (e.g. a vault key) cannot be replayed or substituted in another.
  */
 sealed class EncryptionTag(val bytes: ByteArray, val label: String) {
     data object RootKey : EncryptionTag("rootkey.passforge".encodeToByteArray(), "RootKey")

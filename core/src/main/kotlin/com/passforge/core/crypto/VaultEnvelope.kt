@@ -87,7 +87,7 @@ data class EncryptedPasswordHistoryEnvelope(
 )
 
 /**
- * Implements Proton Pass's multi-tier key hierarchy:
+ * Multi-tier zero-knowledge key hierarchy:
  * MasterPassword -> (Argon2id) -> MasterKey -> wraps RootKey
  * RootKey -> wraps VaultKey -> wraps FolderKey / ItemKey
  * ItemKey -> encrypts serialized VaultItem payload
