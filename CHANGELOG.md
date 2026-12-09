@@ -2,6 +2,20 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.4] - 2026-12-09
+
+### Security & Stability
+- **Strict Domain Matching:** Replaced substring website matching with exact/subdomain host matching (`DomainMatcher`) across Autofill and Passkeys so spoofed lookalike domains (e.g., `evil-chase.com` or `chase.com.attacker.org`) cannot trigger credential suggestions.
+- **Credential Manager Origin Validation:** Restricted `PassForgeCredentialService.extractHost` to HTTP/HTTPS origins so `android:apk-key-hash:...` calling origins cannot resolve as bogus hostnames, and aligned in-app passkey generation to Base64URL 32-byte IDs.
+- **Repository Concurrency & Bounds:** Added a repository state mutex across key maps, vault CRUD, import batches, and background Git sync, enforced a 25 MiB attachment size ceiling before loading bytes into memory, and triggered background auto-sync on master password changes and generator history updates.
+- **Null-Safe Import & WebAuthn Parsing:** Hardened Bitwarden, Proton Pass, 1Password, Email Alias Relay, and WebAuthn JSON parsers against `JsonNull` values, rejected headerless 1-column text files in CSV auto-detection, and prevented `Int` overflow on high-digit TOTP codes and spaces in `otpauth://` URIs.
+- **Breach Check & Autofill Guards:** Stopped hiding offline/HTTP errors behind `0 compromised` results in Security Center breach checks, deduplicated repeated password queries, skipped empty autofill `onSaveRequest` prompts, and added session timeout checks to Autofill/Passkey picker activities.
+
+### Fixed
+- **Vault Search:** Indexed websites, usernames, forwarding targets, Wi-Fi SSIDs, and custom fields in the main vault search bar.
+- **Wi-Fi QR Codes:** Escaped special `\` `;` `,` `"` `:` characters in `WIFI:` QR payloads so router passwords with punctuation scan properly.
+- **Security Analyzer & Dialogs:** Added descending character sequence detection (e.g., `87654321`) and inline validation messages inside Settings modal dialogs.
+
 ## [1.0.3] - 2026-12-09
 
 ### Added

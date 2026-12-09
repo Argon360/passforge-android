@@ -101,7 +101,7 @@ class PassForgeAutofillService : AutofillService() {
             matches.take(8).forEachIndexed { idx, item ->
                 val login = item.content as ItemContent.Login
                 val sub = login.email.ifBlank { login.username }.ifBlank { "Login" }
-                val ds = buildLoginDataset(item, login, parsed, inlineSpec, idx, sub, settings.copyTotpOnAutofill, settings.clipboardClearSeconds)
+                val ds = buildLoginDataset(item, login, parsed, inlineSpec, idx, sub)
                 if (ds != null) {
                     responseBuilder.addDataset(ds)
                     datasetCount++
@@ -170,6 +170,10 @@ class PassForgeAutofillService : AutofillService() {
             return
         }
         val parsed = AutofillStructureParser.parse(structure)
+        if (parsed.usernameValue.isBlank() && parsed.passwordValue.isBlank()) {
+            callback.onSuccess()
+            return
+        }
         val saveIntent = Intent(this, AutoSaveActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             putExtra(AutoSaveActivity.EXTRA_PACKAGE, parsed.packageName)
@@ -187,9 +191,7 @@ class PassForgeAutofillService : AutofillService() {
         parsed: ParsedAutofillFields,
         inlineSpec: android.widget.inline.InlinePresentationSpec?,
         idx: Int,
-        subtitle: String,
-        copyTotp: Boolean,
-        clearClipboardSeconds: Int
+        subtitle: String
     ): Dataset? {
         val userVal = login.email.ifBlank { login.username }
         val builder = Dataset.Builder()

@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,11 @@ class AutofillPickerActivity : FragmentActivity() {
             val authState by repo.authState.collectAsState()
             val settings by app.preferences.settingsFlow.collectAsState(initial = com.passforge.app.data.PassForgeSettings())
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(Unit) {
+                repo.ensureInitialized()
+                repo.checkAutoLockOnResume()
+            }
 
             PassForgeTheme(themeMode = settings.themeMode) {
                 when (val s = authState) {

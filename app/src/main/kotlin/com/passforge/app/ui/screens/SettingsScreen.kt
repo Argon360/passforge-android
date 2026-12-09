@@ -606,11 +606,24 @@ fun SettingsScreen(
 
     if (showPinDialog) {
         var pin by remember { mutableStateOf("") }
+        var dialogError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
             title = { Text("Set App Lock PIN") },
             text = {
-                OutlinedTextField(value = pin, onValueChange = { pin = it }, label = { Text("PIN (4+ digits)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it; dialogError = null },
+                        label = { Text("PIN (4+ digits)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = dialogError != null
+                    )
+                    dialogError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -621,6 +634,8 @@ fun SettingsScreen(
                             showPinDialog = false
                             statusBanner = "PIN lock enabled."
                         }
+                    } else {
+                        dialogError = "PIN must be at least 4 characters."
                     }
                 }) { Text("Save") }
             },
@@ -658,11 +673,24 @@ fun SettingsScreen(
 
     if (showChangeMasterDialog) {
         var newPw by remember { mutableStateOf("") }
+        var dialogError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showChangeMasterDialog = false },
             title = { Text("Change Master Password") },
             text = {
-                OutlinedTextField(value = newPw, onValueChange = { newPw = it }, label = { Text("New Master Password (8+ chars)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newPw,
+                        onValueChange = { newPw = it; dialogError = null },
+                        label = { Text("New Master Password (8+ chars)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = dialogError != null
+                    )
+                    dialogError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -670,7 +698,7 @@ fun SettingsScreen(
                         repo.changeMasterPassword(newPw).onSuccess {
                             showChangeMasterDialog = false
                             statusBanner = "Master password updated."
-                        }.onFailure { statusBanner = it.message }
+                        }.onFailure { dialogError = it.message ?: "Failed to update master password." }
                     }
                 }) { Text("Update") }
             },
@@ -680,22 +708,29 @@ fun SettingsScreen(
 
     if (showExportEncDialog) {
         var pw by remember { mutableStateOf("") }
+        var dialogError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showExportEncDialog = false },
             title = { Text("Encrypted Backup Password") },
             text = {
-                OutlinedTextField(
-                    value = pw,
-                    onValueChange = { pw = it },
-                    label = { Text("Backup encryption password (4+ chars)") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = { pw = it; dialogError = null },
+                        label = { Text("Backup encryption password (4+ chars)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = dialogError != null
+                    )
+                    dialogError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (pw.length < 4) {
-                        statusBanner = "Backup password must be at least 4 characters."
+                        dialogError = "Backup password must be at least 4 characters."
                     } else {
                         showExportEncDialog = false
                         launchExport(ExportFormat.PassForgeEncrypted, pw)

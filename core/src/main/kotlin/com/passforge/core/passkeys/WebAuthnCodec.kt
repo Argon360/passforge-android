@@ -2,14 +2,13 @@ package com.passforge.core.passkeys
 
 import com.passforge.core.crypto.Base64Codec
 import com.passforge.core.crypto.PassForgeJson
+import com.passforge.core.crypto.asArr
+import com.passforge.core.crypto.asObj
+import com.passforge.core.crypto.str
 import com.passforge.core.domain.PasskeyRecord
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -53,24 +52,24 @@ object WebAuthnCodec {
         Base64.getUrlDecoder().decode(encoded)
 
     fun parseCreateRequestJson(requestJson: String): ParsedPasskeyCreateRequest {
-        val root = PassForgeJson.parseToJsonElement(requestJson).jsonObject
-        val rp = root["rp"]?.jsonObject ?: JsonObject(emptyMap())
-        val user = root["user"]?.jsonObject ?: JsonObject(emptyMap())
-        val rpId = rp["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val rpName = rp["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { rpId }
-        val userName = user["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val display = user["displayName"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { userName }
-        val userId = user["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val challenge = root["challenge"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val root = PassForgeJson.parseToJsonElement(requestJson).asObj() ?: error("Invalid WebAuthn create JSON")
+        val rp = root["rp"].asObj() ?: JsonObject(emptyMap())
+        val user = root["user"].asObj() ?: JsonObject(emptyMap())
+        val rpId = rp["id"].str().orEmpty()
+        val rpName = rp["name"].str().orEmpty().ifBlank { rpId }
+        val userName = user["name"].str().orEmpty()
+        val display = user["displayName"].str().orEmpty().ifBlank { userName }
+        val userId = user["id"].str().orEmpty()
+        val challenge = root["challenge"].str().orEmpty()
         return ParsedPasskeyCreateRequest(rpId, rpName, userName, display, userId, challenge)
     }
 
     fun parseGetRequestJson(requestJson: String): ParsedPasskeyGetRequest {
-        val root = PassForgeJson.parseToJsonElement(requestJson).jsonObject
-        val rpId = root["rpId"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val challenge = root["challenge"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val allowed = root["allowCredentials"]?.jsonArray
-            ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+        val root = PassForgeJson.parseToJsonElement(requestJson).asObj() ?: error("Invalid WebAuthn get JSON")
+        val rpId = root["rpId"].str().orEmpty()
+        val challenge = root["challenge"].str().orEmpty()
+        val allowed = root["allowCredentials"].asArr()
+            ?.mapNotNull { it.asObj()?.get("id").str() }
             ?.toSet()
             .orEmpty()
         return ParsedPasskeyGetRequest(rpId, challenge, allowed)

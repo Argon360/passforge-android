@@ -6,7 +6,6 @@ import java.net.URLEncoder
 import java.nio.ByteBuffer
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
-import kotlin.math.pow
 
 enum class TotpAlgorithm(val hmacName: String, val uriLabel: String) {
     SHA1("HmacSHA1", "SHA1"),
@@ -86,7 +85,8 @@ object TotpEngine {
         val trimmed = rawInput.trim()
         require(trimmed.isNotEmpty()) { "TOTP secret or URI cannot be empty" }
         if (trimmed.startsWith("otpauth://", ignoreCase = true)) {
-            val uri = URI(trimmed)
+            val safeUri = trimmed.replace(" ", "%20")
+            val uri = URI(safeUri)
             require(uri.host.equals("totp", ignoreCase = true)) { "Only otpauth://totp URIs are supported" }
             val queryParams = (uri.rawQuery ?: "")
                 .split("&")
@@ -102,7 +102,7 @@ object TotpEngine {
             require(Base32Codec.isValid(secret)) { "Invalid Base32 secret" }
             val pathLabel = uri.path?.trimStart('/')?.let { URLDecoder.decode(it, "UTF-8") }.orEmpty()
             val issuer = queryParams["issuer"].orEmpty()
-            val digits = queryParams["digits"]?.toIntOrNull()?.takeIf { it in 4..10 } ?: 6
+            val digits = queryParams["digits"]?.toIntOrNull()?.takeIf { it in 4..9 } ?: 6
             val period = queryParams["period"]?.toIntOrNull()?.takeIf { it in 5..300 } ?: 30
             val algorithm = TotpAlgorithm.parse(queryParams["algorithm"])
             TotpSpec(
@@ -140,8 +140,9 @@ object TotpEngine {
             ((hmac[offset + 2].toInt() and 0xFF) shl 8) or
             (hmac[offset + 3].toInt() and 0xFF)
 
-        val modulus = 10.0.pow(spec.digits).toInt()
-        val otp = (binary % modulus).toString().padStart(spec.digits, '0')
+        var modulus = 1L
+        repeat(spec.digits.coerceIn(4, 9)) { modulus *= 10L }
+        val otp = (binary.toLong() % modulus).toString().padStart(spec.digits.coerceIn(4, 9), '0')
         val elapsedInPeriod = Math.floorMod(epochSeconds, spec.periodSeconds.toLong()).toInt()
         val remaining = spec.periodSeconds - elapsedInPeriod
         val progress = remaining.toFloat() / spec.periodSeconds.toFloat()

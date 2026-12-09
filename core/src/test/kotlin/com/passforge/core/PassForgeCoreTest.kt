@@ -6,6 +6,7 @@ import com.passforge.core.alias.EmailAliasRelayEngine
 import com.passforge.core.crypto.AesGcmCipher
 import com.passforge.core.crypto.BadAuthTagException
 import com.passforge.core.crypto.Base64Codec
+import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.crypto.EncryptionTag
 import com.passforge.core.crypto.KdfParams
 import com.passforge.core.crypto.PassForgeJson
@@ -675,5 +676,131 @@ class PassForgeCoreTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun `domain matcher rejects substring spoofing and handles ports and android origins`() {
+        assertEquals("chase.com", DomainMatcher.extractHost("https://www.Chase.com:8443/login?next=/home"))
+        assertEquals("localhost", DomainMatcher.extractHost("http://localhost:8080/auth"))
+        assertEquals(null, DomainMatcher.extractHost("   "))
+
+        assertTrue(DomainMatcher.hostsMatch("https://chase.com", "chase.com"))
+        assertTrue(DomainMatcher.hostsMatch("https://secure.chase.com/signin", "chase.com"))
+        assertTrue(DomainMatcher.hostsMatch("chase.com", "www.mobile.chase.com"))
+
+        // Critical spoofing cases that substring `.contains` used to allow
+        assertFalse(DomainMatcher.hostsMatch("https://evil-chase.com", "chase.com"))
+        assertFalse(DomainMatcher.hostsMatch("https://chase.com.attacker.org", "chase.com"))
+        assertFalse(DomainMatcher.hostsMatch("https://notgithub.com", "github.com"))
+        assertFalse(DomainMatcher.hostsMatch("android:apk-key-hash:abc123", "android"))
+    }
+
+    @Test
+    fun `json null fields do not crash bitwarden proton 1password or webauthn parsers`() {
+        val bwNullJson = """
+            {
+              "encrypted": false,
+              "folders": [{"id": null, "name": null}],
+              "items": [
+                {
+                  "type": 1,
+                  "folderId": null,
+                  "name": "Null Fields Login",
+                  "notes": null,
+                  "login": {
+                    "username": "user@example.com",
+                    "password": "Pass#123",
+                    "totp": null,
+                    "uris": [{"uri": null}, {"uri": "https://example.com"}]
+                  },
+                  "card": null
+                },
+                {
+                  "type": 3,
+                  "name": null,
+                  "card": {"cardholderName": null, "brand": null, "number": "4111", "expMonth": null, "expYear": null, "code": null}
+                }
+              ]
+            }
+        """.trimIndent()
+        val bwRes = ImportExportEngine.importAuto(bwNullJson.encodeToByteArray(), "v1", fileName = "bw.json").getOrThrow()
+        assertEquals(2, bwRes.bundle.items.size)
+
+        val protonNullJson = """
+            {"vaults":{"v":{"name":"Main","items":[{"itemId":"p1","state":1,"data":{"metadata":{"name":"Proton Null","note":null},"type":"login","content":{"itemEmail":"p@e.co","itemUsername":null,"password":"Pw1","urls":[null,"https://p.co"]}}}]}}}
+        """.trimIndent()
+        val pRes = ImportExportEngine.importAuto(protonNullJson.encodeToByteArray(), "v1", fileName = "proton.json").getOrThrow()
+        assertEquals("Proton Null", pRes.bundle.items.single().title)
+
+        val onePuxNull = """
+            {"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","overview":null,"details":null},{"categoryUuid":"001","overview":{"title":"Real 1P","url":null},"details":{"notesPlain":null,"loginFields":[{"designation":"username","value":"u1"},{"designation":"password","value":null}]}}]}]}]}
+        """.trimIndent()
+        val zipBytes = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("export.data"))
+                zos.write(onePuxNull.encodeToByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        val oneRes = ImportExportEngine.importAuto(zipBytes, "v1", fileName = "nulls.1pux").getOrThrow()
+        assertEquals(2, oneRes.bundle.items.size)
+
+        val getReqWithNullAllow = """{"rpId":"example.com","challenge":"Y2hhbA","allowCredentials":null}"""
+        val parsedGet = WebAuthnCodec.parseGetRequestJson(getReqWithNullAllow)
+        assertTrue(parsedGet.allowedCredentialIds.isEmpty())
+
+        // 1-column plain text should not be misparsed as a 1-column CSV
+        val plainTxt = "just some random text\nanother line without delimiters".encodeToByteArray()
+        assertTrue(ImportExportEngine.importAuto(plainTxt, "v1", fileName = "notes.txt").isFailure)
+    }
+
+    @Test
+    fun `totp spaces in uri high digit modulus and descending password runs work accurately`() {
+        val spacedUri = "otpauth://totp/My Service:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=My Service&digits=9"
+        val spec = TotpEngine.parseInput(spacedUri).getOrThrow()
+        assertEquals("My Service", spec.issuer)
+        assertEquals(9, spec.digits)
+        val code = TotpEngine.generateCode(spec, epochSeconds = 59L)
+        assertEquals(9, code.code.length)
+
+        // Parsing absurd digits (>9) falls back safely, and direct TotpSpec clamping avoids Int overflow
+        val parsedFallback = TotpEngine.parseInput("otpauth://totp/Acme:u?secret=JBSWY3DPEHPK3PXP&digits=15").getOrThrow()
+        assertEquals(6, parsedFallback.digits)
+        val clampedCode = TotpEngine.generateCode(TotpSpec(secretBase32 = "JBSWY3DPEHPK3PXP", digits = 15), epochSeconds = 59L)
+        assertEquals(9, clampedCode.code.length)
+
+        // Descending character runs should be flagged just like ascending ones
+        assertEquals(PasswordScore.Vulnerable, PasswordStrengthAnalyzer.score("87654321!Aa"))
+        assertEquals(PasswordScore.Vulnerable, PasswordStrengthAnalyzer.score("hgfedcba!9Z"))
+    }
+
+    @Test
+    fun `hibp check fails explicitly on http error or unreachable host and parses matches`() {
+        val testPw = "password123"
+        val sha1Suffix = MessageDigest.getInstance("SHA-1")
+            .digest(testPw.encodeToByteArray())
+            .joinToString("") { "%02X".format(it) }
+            .substring(5)
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/ok") { ex ->
+            val body = "$sha1Suffix:54321\n00000000000000000000000000000000000:2".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/ratelimit") { ex ->
+            ex.sendResponseHeaders(429, -1)
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+            assertEquals(54321, SecurityAnalyzer.checkPasswordPwnedCount(testPw, "$base/ok").getOrThrow())
+            val rateLimited = SecurityAnalyzer.checkPasswordPwnedCount(testPw, "$base/ratelimit")
+            assertTrue(rateLimited.isFailure)
+        } finally {
+            server.stop(0)
+        }
+        val unreachable = SecurityAnalyzer.checkPasswordPwnedCount(testPw, "http://127.0.0.1:1/range")
+        assertTrue(unreachable.isFailure)
     }
 }

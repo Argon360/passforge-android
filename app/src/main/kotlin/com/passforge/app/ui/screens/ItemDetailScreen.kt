@@ -62,6 +62,7 @@ import androidx.core.content.FileProvider
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.passkeys.PassForgeCredentialService
 import com.passforge.app.ui.components.QrCodeImage
+import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.domain.AttachmentMeta
 import com.passforge.core.domain.CustomField
 import com.passforge.core.domain.CustomFieldType
@@ -198,8 +199,7 @@ fun ItemDetailScreen(
                             ) {
                                 Text("Passkeys (${c.passkeys.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 TextButton(onClick = {
-                                    val domain = c.websites.firstOrNull()
-                                        ?.removePrefix("https://")?.removePrefix("http://")?.substringBefore("/")
+                                    val domain = DomainMatcher.extractHost(c.websites.firstOrNull())
                                         ?: item.title.lowercase().replace(" ", "") + ".local"
                                     val user = c.email.ifBlank { c.username }.ifBlank { "user" }
                                     val pk = PassForgeCredentialService.generatePasskeyRecord(domain, item.title, user)
@@ -422,7 +422,12 @@ fun ItemDetailScreen(
             com.passforge.core.domain.WifiSecurityType.WEP -> "WEP"
             else -> "WPA"
         }
-        val qrPayload = "WIFI:T:$enc;S:${w.ssid};P:${w.password};H:${w.isHidden};;"
+        val qrPayload = buildWifiQrPayload(
+            securityType = enc,
+            ssid = w.ssid,
+            password = w.password,
+            isHidden = w.isHidden
+        )
         AlertDialog(
             onDismissRequest = { showWifiQr = false },
             title = { Text("Scan to Join ${w.ssid}") },
@@ -605,4 +610,24 @@ private fun ExtraSectionsBlock(
             }
         }
     }
+}
+
+internal fun escapeWifiQrField(value: String): String = buildString(value.length) {
+    for (ch in value) {
+        if (ch == '\\' || ch == ';' || ch == ',' || ch == '"' || ch == ':') {
+            append('\\')
+        }
+        append(ch)
+    }
+}
+
+internal fun buildWifiQrPayload(
+    securityType: String,
+    ssid: String,
+    password: String,
+    isHidden: Boolean
+): String {
+    val s = escapeWifiQrField(ssid)
+    val p = escapeWifiQrField(password)
+    return "WIFI:T:$securityType;S:$s;P:$p;H:$isHidden;;"
 }

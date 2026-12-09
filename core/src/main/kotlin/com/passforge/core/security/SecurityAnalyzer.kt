@@ -65,10 +65,12 @@ object PasswordStrengthAnalyzer {
         if (s.length < 4) return false
         var sameRun = 1
         var ascRun = 1
+        var descRun = 1
         for (i in 1 until s.length) {
             sameRun = if (s[i] == s[i - 1]) sameRun + 1 else 1
             ascRun = if (s[i].code == s[i - 1].code + 1) ascRun + 1 else 1
-            if (sameRun >= 4 || ascRun >= 4) return true
+            descRun = if (s[i].code == s[i - 1].code - 1) descRun + 1 else 1
+            if (sameRun >= 4 || ascRun >= 4 || descRun >= 4) return true
         }
         return false
     }
@@ -124,7 +126,10 @@ object SecurityAnalyzer {
      * K-anonymity breach check against HaveIBeenPwned Passwords range API.
      * Only the first 5 hex characters of the SHA-1 hash are sent over HTTPS.
      */
-    fun checkPasswordPwnedCount(password: String): Result<Int> = runCatching {
+    fun checkPasswordPwnedCount(
+        password: String,
+        rangeBaseUrl: String = "https://api.pwnedpasswords.com/range"
+    ): Result<Int> = runCatching {
         if (password.isBlank()) return@runCatching 0
         val sha1Hex = MessageDigest.getInstance("SHA-1")
             .digest(password.encodeToByteArray())
@@ -132,7 +137,8 @@ object SecurityAnalyzer {
         val prefix = sha1Hex.substring(0, 5)
         val suffix = sha1Hex.substring(5)
 
-        val url = URI("https://api.pwnedpasswords.com/range/$prefix").toURL()
+        val base = rangeBaseUrl.trimEnd('/')
+        val url = URI("$base/$prefix").toURL()
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8_000

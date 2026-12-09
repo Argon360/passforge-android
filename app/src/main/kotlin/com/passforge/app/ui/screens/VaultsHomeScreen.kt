@@ -180,11 +180,7 @@ fun VaultsHomeScreen(
             byCat
         } else {
             val q = searchQuery.trim().lowercase()
-            byCat.filter {
-                it.title.lowercase().contains(q) ||
-                    it.note.lowercase().contains(q) ||
-                    itemSubtitle(it).lowercase().contains(q)
-            }
+            byCat.filter { itemMatchesQuery(it, q) }
         }
         when (sortMode) {
             ItemSortMode.Newest -> byQuery.sortedByDescending { it.updatedAt }
@@ -639,5 +635,65 @@ private fun VaultItemRow(
                 }
             }
         }
+    }
+}
+
+internal fun itemMatchesQuery(item: VaultItem, normalizedQuery: String): Boolean {
+    if (normalizedQuery.isBlank()) return true
+    if (item.title.contains(normalizedQuery, ignoreCase = true) ||
+        item.note.contains(normalizedQuery, ignoreCase = true) ||
+        itemSubtitle(item).contains(normalizedQuery, ignoreCase = true)
+    ) {
+        return true
+    }
+    return when (val c = item.content) {
+        is ItemContent.Login -> {
+            c.email.contains(normalizedQuery, ignoreCase = true) ||
+                c.username.contains(normalizedQuery, ignoreCase = true) ||
+                c.websites.any { it.contains(normalizedQuery, ignoreCase = true) } ||
+                c.packageNames.any { it.contains(normalizedQuery, ignoreCase = true) } ||
+                c.customFields.any {
+                    it.label.contains(normalizedQuery, ignoreCase = true) ||
+                        it.textValue.contains(normalizedQuery, ignoreCase = true)
+                }
+        }
+        is ItemContent.Alias -> {
+            c.aliasEmail.contains(normalizedQuery, ignoreCase = true) ||
+                c.forwardToEmail.contains(normalizedQuery, ignoreCase = true) ||
+                c.domain.contains(normalizedQuery, ignoreCase = true)
+        }
+        is ItemContent.CreditCard -> {
+            c.cardHolder.contains(normalizedQuery, ignoreCase = true) ||
+                c.brand.name.contains(normalizedQuery, ignoreCase = true) ||
+                c.number.takeLast(4).contains(normalizedQuery, ignoreCase = true) ||
+                c.customFields.any {
+                    it.label.contains(normalizedQuery, ignoreCase = true) ||
+                        it.textValue.contains(normalizedQuery, ignoreCase = true)
+                }
+        }
+        is ItemContent.Identity -> {
+            listOf(
+                c.personal.fullName, c.personal.firstName, c.personal.lastName,
+                c.personal.email, c.personal.phoneNumber,
+                c.address.organization, c.address.city, c.address.countryOrRegion,
+                c.work.company, c.work.jobTitle, c.work.workEmail,
+                c.contact.website, c.contact.xHandle
+            ).any { it.contains(normalizedQuery, ignoreCase = true) } ||
+                c.personal.customFields.any { it.label.contains(normalizedQuery, ignoreCase = true) || it.textValue.contains(normalizedQuery, ignoreCase = true) } ||
+                c.extraSections.any { sec ->
+                    sec.title.contains(normalizedQuery, ignoreCase = true) ||
+                        sec.fields.any { it.label.contains(normalizedQuery, ignoreCase = true) || it.textValue.contains(normalizedQuery, ignoreCase = true) }
+                }
+        }
+        is ItemContent.WifiNetwork -> c.ssid.contains(normalizedQuery, ignoreCase = true)
+        is ItemContent.SshKey -> c.keyType.name.contains(normalizedQuery, ignoreCase = true) || c.publicKey.contains(normalizedQuery, ignoreCase = true)
+        is ItemContent.Custom -> {
+            c.customFields.any { it.label.contains(normalizedQuery, ignoreCase = true) || it.textValue.contains(normalizedQuery, ignoreCase = true) } ||
+                c.extraSections.any { sec ->
+                    sec.title.contains(normalizedQuery, ignoreCase = true) ||
+                        sec.fields.any { it.label.contains(normalizedQuery, ignoreCase = true) || it.textValue.contains(normalizedQuery, ignoreCase = true) }
+                }
+        }
+        is ItemContent.Note -> false
     }
 }

@@ -14,15 +14,23 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.passkeys.PassForgeCredentialService
+import com.passforge.app.ui.screens.buildWifiQrPayload
+import com.passforge.app.ui.screens.itemMatchesQuery
 import com.passforge.core.alias.AliasRelayProvider
+import com.passforge.core.domain.CustomField
+import com.passforge.core.domain.CustomFieldType
 import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.VaultItem
+import com.passforge.core.domain.WifiSecurityType
 import com.passforge.core.passkeys.WebAuthnCodec
 import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportFormat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -249,6 +257,80 @@ class PassForgeTransferAndSyncTest {
             val sigBytes = WebAuthnCodec.b64UrlDecode((respObj["signature"] as kotlinx.serialization.json.JsonPrimitive).content)
             val hash = MessageDigest.getInstance("SHA-256").digest(clientJson)
             assertTrue(WebAuthnCodec.verifyAssertionSignature(pkRec.publicKeySpkiBase64, authData, hash, sigBytes))
+        }
+    }
+
+    @Test
+    fun securityDomainSpoofingSearchWifiQrAndOversizedAttachmentRegression() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as PassForgeApp
+        val repo = app.repository
+        val state = repo.authState.value as VaultAuthState.Unlocked
+        val primaryVaultId = state.vaults.first().id
+
+        // 1. CredentialService origin parsing must reject android:apk-key-hash origins
+        assertNull(PassForgeCredentialService.extractHost("android:apk-key-hash:abc123"))
+        assertEquals("login.example.com", PassForgeCredentialService.extractHost("https://login.example.com:8443/app"))
+
+        // 2. Generated passkeys must use Base64URL 32-byte IDs
+        val generatedPk = PassForgeCredentialService.generatePasskeyRecord("example.com", "Example", "alice@example.com")
+        assertEquals(32, WebAuthnCodec.b64UrlDecode(generatedPk.credentialId).size)
+        assertEquals(32, WebAuthnCodec.b64UrlDecode(generatedPk.userHandleBase64).size)
+
+        // 3. Wi-Fi QR escaping must backslash-escape control characters
+        val qrPayload = buildWifiQrPayload("WPA", "My;Home:Net\\", "p@ss,1\"2:;", isHidden = true)
+        assertEquals("WIFI:T:WPA;S:My\\;Home\\:Net\\\\;P:p@ss\\,1\\\"2\\:\\;;H:true;;", qrPayload)
+
+        runBlocking {
+            // 4. Domain spoofing rejection in autofill & passkeys
+            val chaseItem = VaultItem(
+                id = UUID.randomUUID().toString(),
+                vaultId = primaryVaultId,
+                title = "Chase Bank",
+                content = ItemContent.Login(
+                    email = "alice@bank.local",
+                    username = "alice_chase",
+                    password = "BankSecret#99",
+                    websites = listOf("https://chase.com/login"),
+                    customFields = listOf(CustomField("f1", "PIN Code", CustomFieldType.Hidden, "9482")),
+                    passkeys = listOf(generatedPk.copy(rpId = "chase.com"))
+                ),
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            repo.saveItem(chaseItem).getOrThrow()
+
+            assertTrue(repo.findAutofillMatches(null, "https://chase.com").any { it.id == chaseItem.id })
+            assertTrue(repo.findAutofillMatches(null, "https://secure.chase.com:8443").any { it.id == chaseItem.id })
+            assertFalse(repo.findAutofillMatches(null, "https://evil-chase.com").any { it.id == chaseItem.id })
+            assertFalse(repo.findAutofillMatches(null, "https://chase.com.attacker.org").any { it.id == chaseItem.id })
+            assertFalse(repo.findPasskeyMatches("evil-chase.com").any { it.first.id == chaseItem.id })
+
+            // 5. Vault search must match websites, usernames, and custom fields
+            assertTrue(itemMatchesQuery(chaseItem, "chase.com"))
+            assertTrue(itemMatchesQuery(chaseItem, "alice_chase"))
+            assertTrue(itemMatchesQuery(chaseItem, "9482"))
+
+            // 6. Oversized (>25 MiB) attachment fails safely instead of OutOfMemoryError
+            val bigFile = File(context.cacheDir, "oversized_attachment_test.bin")
+            try {
+                java.io.RandomAccessFile(bigFile, "rw").use { it.setLength(26L * 1024L * 1024L) }
+                val attResult = repo.addAttachmentFromUri(chaseItem.id, Uri.fromFile(bigFile))
+                assertTrue(attResult.isFailure)
+                assertTrue(attResult.exceptionOrNull()?.message?.contains("25 MiB") == true)
+            } finally {
+                bigFile.delete()
+            }
+
+            // 7. Master password change persists across lock/unlock (then restore TestMaster!2026)
+            repo.changeMasterPassword("RotatedMaster!2026").getOrThrow()
+            repo.lock()
+            assertTrue(repo.unlockWithMasterPassword("TestMaster!2026").isFailure)
+            repo.unlockWithMasterPassword("RotatedMaster!2026").getOrThrow()
+            repo.changeMasterPassword("TestMaster!2026").getOrThrow()
+
+            // Cleanup seeded item
+            repo.deleteItemPermanently(chaseItem.id).getOrThrow()
         }
     }
 }

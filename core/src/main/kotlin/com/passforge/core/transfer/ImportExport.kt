@@ -7,6 +7,11 @@ import com.passforge.core.crypto.KdfConfigDto
 import com.passforge.core.crypto.KdfParams
 import com.passforge.core.crypto.KeyDerivation
 import com.passforge.core.crypto.PassForgeJson
+import com.passforge.core.crypto.asArr
+import com.passforge.core.crypto.asObj
+import com.passforge.core.crypto.bool
+import com.passforge.core.crypto.intVal
+import com.passforge.core.crypto.str
 import com.passforge.core.domain.AddressDetails
 import com.passforge.core.domain.ContactDetails
 import com.passforge.core.domain.CreditCardBrand
@@ -330,32 +335,32 @@ object ImportExportEngine {
     // Proton Pass JSON (data.json inside ZIP export or standalone JSON)
     // -------------------------------------------------------------------------
     private fun importProtonPassJson(text: String, targetVaultId: String, nowMillis: Long): PlainBackupBundle {
-        val root = PassForgeJson.parseToJsonElement(text).jsonObject
-        val vaultsObj = root["vaults"]?.jsonObject ?: return PlainBackupBundle(nowMillis, emptyList(), emptyList(), emptyList())
+        val root = PassForgeJson.parseToJsonElement(text).asObj() ?: return PlainBackupBundle(nowMillis, emptyList(), emptyList(), emptyList())
+        val vaultsObj = root["vaults"].asObj() ?: return PlainBackupBundle(nowMillis, emptyList(), emptyList(), emptyList())
         val items = mutableListOf<VaultItem>()
 
         vaultsObj.entries.forEach { (_, vaultElem) ->
-            val vObj = vaultElem.jsonObject
-            val itemArr = vObj["items"] as? JsonArray ?: return@forEach
+            val vObj = vaultElem.asObj() ?: return@forEach
+            val itemArr = vObj["items"].asArr() ?: return@forEach
             itemArr.forEach { itemElem ->
-                val obj = itemElem.jsonObject
-                if (obj["state"]?.jsonPrimitive?.intOrNull == 2) return@forEach // skip trashed unless wanted
-                val data = obj["data"]?.jsonObject ?: return@forEach
-                val meta = data["metadata"]?.jsonObject
-                val title = meta?.get("name")?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Imported Item" }
-                val note = meta?.get("note")?.jsonPrimitive?.contentOrNull.orEmpty()
-                val type = data["type"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
-                val contentObj = data["content"]?.jsonObject ?: JsonObject(emptyMap())
-                val extraFields = parseProtonExtraFields(data["extraFields"] as? JsonArray)
+                val obj = itemElem.asObj() ?: return@forEach
+                if (obj["state"].intVal() == 2) return@forEach
+                val data = obj["data"].asObj() ?: return@forEach
+                val meta = data["metadata"].asObj()
+                val title = meta?.get("name").str().orEmpty().ifBlank { "Imported Item" }
+                val note = meta?.get("note").str().orEmpty()
+                val type = data["type"].str().orEmpty().lowercase()
+                val contentObj = data["content"].asObj() ?: JsonObject(emptyMap())
+                val extraFields = parseProtonExtraFields(data["extraFields"].asArr())
 
                 val itemContent: ItemContent = when (type) {
                     "login" -> {
-                        val email = contentObj["itemEmail"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val user = contentObj["itemUsername"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val pw = contentObj["password"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val totp = contentObj["totpUri"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val urls = (contentObj["urls"] as? JsonArray)
-                            ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        val email = contentObj["itemEmail"].str().orEmpty()
+                        val user = contentObj["itemUsername"].str().orEmpty()
+                        val pw = contentObj["password"].str().orEmpty()
+                        val totp = contentObj["totpUri"].str().orEmpty()
+                        val urls = contentObj["urls"].asArr()
+                            ?.mapNotNull { it.str() }
                             ?.filter { it.isNotBlank() }
                             .orEmpty()
                         ItemContent.Login(
@@ -368,57 +373,58 @@ object ImportExportEngine {
                         )
                     }
                     "alias" -> {
-                        val aliasEmail = obj["aliasEmail"]?.jsonPrimitive?.contentOrNull
-                            ?: contentObj["aliasEmail"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val aliasEmail = obj["aliasEmail"].str()
+                            ?: contentObj["aliasEmail"].str().orEmpty()
                         ItemContent.Alias(aliasEmail = aliasEmail, note = note, customFields = extraFields)
                     }
                     "creditcard" -> {
+                        val num = contentObj["number"].str().orEmpty()
                         ItemContent.CreditCard(
-                            cardHolder = contentObj["cardholderName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            number = contentObj["number"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            cvv = contentObj["verificationNumber"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            pin = contentObj["pin"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            brand = guessCardBrand(contentObj["number"]?.jsonPrimitive?.contentOrNull.orEmpty()),
-                            expirationDate = contentObj["expirationDate"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            cardHolder = contentObj["cardholderName"].str().orEmpty(),
+                            number = num,
+                            cvv = contentObj["verificationNumber"].str().orEmpty(),
+                            pin = contentObj["pin"].str().orEmpty(),
+                            brand = guessCardBrand(num),
+                            expirationDate = contentObj["expirationDate"].str().orEmpty(),
                             customFields = extraFields
                         )
                     }
                     "identity" -> {
                         ItemContent.Identity(
                             personal = PersonalDetails(
-                                fullName = contentObj["fullName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                firstName = contentObj["firstName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                middleName = contentObj["middleName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                lastName = contentObj["lastName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                birthdate = contentObj["birthdate"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                gender = contentObj["gender"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                email = contentObj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                phoneNumber = contentObj["phoneNumber"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                fullName = contentObj["fullName"].str().orEmpty(),
+                                firstName = contentObj["firstName"].str().orEmpty(),
+                                middleName = contentObj["middleName"].str().orEmpty(),
+                                lastName = contentObj["lastName"].str().orEmpty(),
+                                birthdate = contentObj["birthdate"].str().orEmpty(),
+                                gender = contentObj["gender"].str().orEmpty(),
+                                email = contentObj["email"].str().orEmpty(),
+                                phoneNumber = contentObj["phoneNumber"].str().orEmpty()
                             ),
                             address = AddressDetails(
-                                organization = contentObj["organization"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                streetAddress = contentObj["streetAddress"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                zipOrPostalCode = contentObj["zipOrPostalCode"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                city = contentObj["city"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                stateOrProvince = contentObj["stateOrProvince"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                countryOrRegion = contentObj["countryOrRegion"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                organization = contentObj["organization"].str().orEmpty(),
+                                streetAddress = contentObj["streetAddress"].str().orEmpty(),
+                                zipOrPostalCode = contentObj["zipOrPostalCode"].str().orEmpty(),
+                                city = contentObj["city"].str().orEmpty(),
+                                stateOrProvince = contentObj["stateOrProvince"].str().orEmpty(),
+                                countryOrRegion = contentObj["countryOrRegion"].str().orEmpty()
                             ),
                             contact = ContactDetails(
-                                socialSecurityNumber = contentObj["socialSecurityNumber"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                passportNumber = contentObj["passportNumber"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                licenseNumber = contentObj["licenseNumber"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                website = contentObj["website"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                socialSecurityNumber = contentObj["socialSecurityNumber"].str().orEmpty(),
+                                passportNumber = contentObj["passportNumber"].str().orEmpty(),
+                                licenseNumber = contentObj["licenseNumber"].str().orEmpty(),
+                                website = contentObj["website"].str().orEmpty()
                             ),
                             work = WorkDetails(
-                                company = contentObj["company"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                jobTitle = contentObj["jobTitle"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                workEmail = contentObj["workEmail"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                workPhoneNumber = contentObj["workPhoneNumber"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                company = contentObj["company"].str().orEmpty(),
+                                jobTitle = contentObj["jobTitle"].str().orEmpty(),
+                                workEmail = contentObj["workEmail"].str().orEmpty(),
+                                workPhoneNumber = contentObj["workPhoneNumber"].str().orEmpty()
                             )
                         )
                     }
                     "wifi" -> {
-                        val sec = when (contentObj["security"]?.jsonPrimitive?.intOrNull) {
+                        val sec = when (contentObj["security"].intVal()) {
                             1 -> WifiSecurityType.WPA
                             2 -> WifiSecurityType.WPA2
                             3 -> WifiSecurityType.WPA3
@@ -427,8 +433,8 @@ object ImportExportEngine {
                             else -> WifiSecurityType.WPA2
                         }
                         ItemContent.WifiNetwork(
-                            ssid = contentObj["ssid"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            password = contentObj["password"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            ssid = contentObj["ssid"].str().orEmpty(),
+                            password = contentObj["password"].str().orEmpty(),
                             securityType = sec,
                             customFields = extraFields
                         )
@@ -436,16 +442,16 @@ object ImportExportEngine {
                     "sshkey" -> {
                         ItemContent.SshKey(
                             keyType = SshKeyType.Ed25519,
-                            publicKey = contentObj["publicKey"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            privateKey = contentObj["privateKey"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            publicKey = contentObj["publicKey"].str().orEmpty(),
+                            privateKey = contentObj["privateKey"].str().orEmpty(),
                             customFields = extraFields
                         )
                     }
                     "note" -> ItemContent.Note(text = note, customFields = extraFields)
                     else -> {
-                        val sections = contentObj["sections"] as? JsonArray
+                        val sections = contentObj["sections"].asArr()
                         val sectionFields = sections?.flatMap { sec ->
-                            parseProtonExtraFields(sec.jsonObject["fields"] as? JsonArray)
+                            parseProtonExtraFields(sec.asObj()?.get("fields").asArr())
                         }.orEmpty()
                         ItemContent.Custom(customFields = extraFields + sectionFields)
                     }
@@ -470,12 +476,12 @@ object ImportExportEngine {
     private fun parseProtonExtraFields(arr: JsonArray?): List<CustomField> {
         if (arr == null) return emptyList()
         return arr.mapNotNull { elem ->
-            val obj = elem as? JsonObject ?: return@mapNotNull null
-            val name = obj["fieldName"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val typeStr = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
-            val data = obj["data"]?.jsonObject
-            val valStr = data?.get("content")?.jsonPrimitive?.contentOrNull
-                ?: data?.get("totpUri")?.jsonPrimitive?.contentOrNull
+            val obj = elem.asObj() ?: return@mapNotNull null
+            val name = obj["fieldName"].str() ?: return@mapNotNull null
+            val typeStr = obj["type"].str().orEmpty().lowercase()
+            val data = obj["data"].asObj()
+            val valStr = data?.get("content").str()
+                ?: data?.get("totpUri").str()
                 ?: ""
             val fieldType = when (typeStr) {
                 "hidden" -> CustomFieldType.Hidden
@@ -492,54 +498,54 @@ object ImportExportEngine {
     private fun importBitwardenJson(text: String, targetVaultId: String, nowMillis: Long): PlainBackupBundle {
         val elem = PassForgeJson.parseToJsonElement(text)
         if (elem is JsonArray) {
-            val items = elem.mapNotNull { row -> parseFlatJsonLogin(row as? JsonObject, targetVaultId, nowMillis) }
+            val items = elem.mapNotNull { row -> parseFlatJsonLogin(row.asObj(), targetVaultId, nowMillis) }
             return PlainBackupBundle(nowMillis, emptyList(), emptyList(), items)
         }
 
-        val root = elem.jsonObject
+        val root = elem.asObj() ?: return PlainBackupBundle(nowMillis, emptyList(), emptyList(), emptyList())
         val folders = mutableListOf<Folder>()
         val folderIdMap = mutableMapOf<String, String>()
-        (root["folders"] as? JsonArray)?.forEach { fElem ->
-            val fObj = fElem.jsonObject
-            val oldId = fObj["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-            val name = fObj["name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: return@forEach
+        root["folders"].asArr()?.forEach { fElem ->
+            val fObj = fElem.asObj() ?: return@forEach
+            val oldId = fObj["id"].str() ?: return@forEach
+            val name = fObj["name"].str()?.ifBlank { null } ?: return@forEach
             val newId = UUID.randomUUID().toString()
             folderIdMap[oldId] = newId
             folders.add(Folder(newId, targetVaultId, null, name, nowMillis, nowMillis))
         }
 
         val items = mutableListOf<VaultItem>()
-        (root["items"] as? JsonArray)?.forEach { itemElem ->
-            val obj = itemElem.jsonObject
-            val title = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Imported Item" }
-            val note = obj["notes"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val bwFolderId = obj["folderId"]?.jsonPrimitive?.contentOrNull
+        root["items"].asArr()?.forEach { itemElem ->
+            val obj = itemElem.asObj() ?: return@forEach
+            val title = obj["name"].str().orEmpty().ifBlank { "Imported Item" }
+            val note = obj["notes"].str().orEmpty()
+            val bwFolderId = obj["folderId"].str()
             val mappedFolderId = bwFolderId?.let { folderIdMap[it] }
-            val favorite = obj["favorite"]?.jsonPrimitive?.booleanOrNull == true
-            val fields = parseBitwardenFields(obj["fields"] as? JsonArray)
+            val favorite = obj["favorite"].bool() == true
+            val fields = parseBitwardenFields(obj["fields"].asArr())
 
-            val content: ItemContent = when (obj["type"]?.jsonPrimitive?.intOrNull ?: 1) {
+            val content: ItemContent = when (obj["type"].intVal() ?: 1) {
                 2 -> ItemContent.Note(text = note, customFields = fields)
                 3 -> {
-                    val card = obj["card"]?.jsonObject ?: JsonObject(emptyMap())
-                    val expMonth = card["expMonth"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val expYear = card["expYear"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val card = obj["card"].asObj() ?: JsonObject(emptyMap())
+                    val expMonth = card["expMonth"].str().orEmpty()
+                    val expYear = card["expYear"].str().orEmpty()
                     val exp = if (expMonth.isNotBlank() && expYear.isNotBlank()) "${expMonth.padStart(2, '0')}/$expYear" else ""
-                    val num = card["number"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val num = card["number"].str().orEmpty()
                     ItemContent.CreditCard(
-                        cardHolder = card["cardholderName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        cardHolder = card["cardholderName"].str().orEmpty(),
                         number = num,
-                        cvv = card["code"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        brand = parseCardBrandName(card["brand"]?.jsonPrimitive?.contentOrNull, num),
+                        cvv = card["code"].str().orEmpty(),
+                        brand = parseCardBrandName(card["brand"].str(), num),
                         expirationDate = exp,
                         customFields = fields
                     )
                 }
                 4 -> {
-                    val idObj = obj["identity"]?.jsonObject ?: JsonObject(emptyMap())
-                    val first = idObj["firstName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val mid = idObj["middleName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val last = idObj["lastName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val idObj = obj["identity"].asObj() ?: JsonObject(emptyMap())
+                    val first = idObj["firstName"].str().orEmpty()
+                    val mid = idObj["middleName"].str().orEmpty()
+                    val last = idObj["lastName"].str().orEmpty()
                     val full = listOf(first, mid, last).filter { it.isNotBlank() }.joinToString(" ")
                     ItemContent.Identity(
                         personal = PersonalDetails(
@@ -547,37 +553,37 @@ object ImportExportEngine {
                             firstName = first,
                             middleName = mid,
                             lastName = last,
-                            email = idObj["email"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            phoneNumber = idObj["phone"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            email = idObj["email"].str().orEmpty(),
+                            phoneNumber = idObj["phone"].str().orEmpty()
                         ),
                         address = AddressDetails(
                             streetAddress = listOfNotNull(
-                                idObj["address1"]?.jsonPrimitive?.contentOrNull,
-                                idObj["address2"]?.jsonPrimitive?.contentOrNull,
-                                idObj["address3"]?.jsonPrimitive?.contentOrNull
+                                idObj["address1"].str(),
+                                idObj["address2"].str(),
+                                idObj["address3"].str()
                             ).filter { it.isNotBlank() }.joinToString(", "),
-                            city = idObj["city"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            stateOrProvince = idObj["state"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            zipOrPostalCode = idObj["postalCode"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            countryOrRegion = idObj["country"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            city = idObj["city"].str().orEmpty(),
+                            stateOrProvince = idObj["state"].str().orEmpty(),
+                            zipOrPostalCode = idObj["postalCode"].str().orEmpty(),
+                            countryOrRegion = idObj["country"].str().orEmpty()
                         ),
                         contact = ContactDetails(
-                            socialSecurityNumber = idObj["ssn"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            passportNumber = idObj["passportNumber"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            licenseNumber = idObj["licenseNumber"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            socialSecurityNumber = idObj["ssn"].str().orEmpty(),
+                            passportNumber = idObj["passportNumber"].str().orEmpty(),
+                            licenseNumber = idObj["licenseNumber"].str().orEmpty()
                         ),
                         work = WorkDetails(
-                            company = idObj["company"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            company = idObj["company"].str().orEmpty()
                         )
                     )
                 }
                 else -> {
-                    val login = obj["login"]?.jsonObject ?: JsonObject(emptyMap())
-                    val rawUser = login["username"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val pw = login["password"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val totp = login["totp"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val urls = (login["uris"] as? JsonArray)
-                        ?.mapNotNull { (it as? JsonObject)?.get("uri")?.jsonPrimitive?.contentOrNull }
+                    val login = obj["login"].asObj() ?: JsonObject(emptyMap())
+                    val rawUser = login["username"].str().orEmpty()
+                    val pw = login["password"].str().orEmpty()
+                    val totp = login["totp"].str().orEmpty()
+                    val urls = login["uris"].asArr()
+                        ?.mapNotNull { it.asObj()?.get("uri").str() }
                         ?.filter { it.isNotBlank() }
                         .orEmpty()
                     val isEmail = rawUser.contains("@")
@@ -709,45 +715,45 @@ object ImportExportEngine {
             return PlainBackupBundle(nowMillis, emptyList(), emptyList(), items)
         }
 
-        val root = PassForgeJson.parseToJsonElement(text).jsonObject
-        (root["accounts"] as? JsonArray)?.forEach { acc ->
-            (acc.jsonObject["vaults"] as? JsonArray)?.forEach { v ->
-                (v.jsonObject["items"] as? JsonArray)?.forEach { itemElem ->
-                    val itemObj = itemElem.jsonObject
-                    val overview = itemObj["overview"]?.jsonObject ?: JsonObject(emptyMap())
-                    val details = itemObj["details"]?.jsonObject ?: JsonObject(emptyMap())
-                    val title = overview["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "1Password Item" }
-                    val url = overview["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val notes = details["notesPlain"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val root = PassForgeJson.parseToJsonElement(text).asObj() ?: return PlainBackupBundle(nowMillis, emptyList(), emptyList(), emptyList())
+        root["accounts"].asArr()?.forEach { acc ->
+            acc.asObj()?.get("vaults").asArr()?.forEach { v ->
+                v.asObj()?.get("items").asArr()?.forEach { itemElem ->
+                    val itemObj = itemElem.asObj() ?: return@forEach
+                    val overview = itemObj["overview"].asObj() ?: JsonObject(emptyMap())
+                    val details = itemObj["details"].asObj() ?: JsonObject(emptyMap())
+                    val title = overview["title"].str().orEmpty().ifBlank { "1Password Item" }
+                    val url = overview["url"].str().orEmpty()
+                    val notes = details["notesPlain"].str().orEmpty()
 
                     var username = ""
                     var password = ""
                     var totp = ""
                     val extras = mutableListOf<CustomField>()
 
-                    (details["loginFields"] as? JsonArray)?.forEach { f ->
-                        val fObj = f.jsonObject
-                        val des = fObj["designation"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
-                        val value = fObj["value"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    details["loginFields"].asArr()?.forEach { f ->
+                        val fObj = f.asObj() ?: return@forEach
+                        val des = fObj["designation"].str().orEmpty().lowercase()
+                        val value = fObj["value"].str().orEmpty()
                         when (des) {
                             "username" -> username = value
                             "password" -> password = value
                             else -> if (value.isNotBlank()) {
-                                val name = fObj["name"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Field" }
+                                val name = fObj["name"].str().orEmpty().ifBlank { "Field" }
                                 extras.add(CustomField(UUID.randomUUID().toString(), name, CustomFieldType.Text, value))
                             }
                         }
                     }
-                    (details["sections"] as? JsonArray)?.forEach { sec ->
-                        (sec.jsonObject["fields"] as? JsonArray)?.forEach { f ->
-                            val fObj = f.jsonObject
-                            val label = fObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Field" }
-                            val valObj = fObj["value"]?.jsonObject ?: JsonObject(emptyMap())
-                            val totpVal = valObj["totp"]?.jsonPrimitive?.contentOrNull
-                            val concealed = valObj["concealed"]?.jsonPrimitive?.contentOrNull
-                            val plain = valObj["string"]?.jsonPrimitive?.contentOrNull
-                                ?: valObj["email"]?.jsonObject?.get("email_address")?.jsonPrimitive?.contentOrNull
-                                ?: valObj["url"]?.jsonPrimitive?.contentOrNull
+                    details["sections"].asArr()?.forEach { sec ->
+                        sec.asObj()?.get("fields").asArr()?.forEach { f ->
+                            val fObj = f.asObj() ?: return@forEach
+                            val label = fObj["title"].str().orEmpty().ifBlank { "Field" }
+                            val valObj = fObj["value"].asObj() ?: JsonObject(emptyMap())
+                            val totpVal = valObj["totp"].str()
+                            val concealed = valObj["concealed"].str()
+                            val plain = valObj["string"].str()
+                                ?: valObj["email"].asObj()?.get("email_address").str()
+                                ?: valObj["url"].str()
                             when {
                                 !totpVal.isNullOrBlank() && totp.isBlank() -> totp = totpVal
                                 !concealed.isNullOrBlank() -> extras.add(CustomField(UUID.randomUUID().toString(), label, CustomFieldType.Hidden, concealed))
@@ -901,6 +907,9 @@ object ImportExportEngine {
             "password", "loginpassword", "pass", "pwd"
         )
         val hasHeader = firstNormalized.any { it in knownHeaders }
+        if (!hasHeader && rows.none { it.size >= 2 }) {
+            error("Unrecognized file format (expected CSV with 2+ columns, JSON, KeePass XML, or ZIP)")
+        }
         val header = if (hasHeader) firstNormalized else listOf("name", "url", "username", "password", "note", "totp")
         val dataRows = if (hasHeader) rows.drop(1) else rows
 

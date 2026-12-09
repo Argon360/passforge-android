@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.alias.EmailAliasRelayEngine
 import com.passforge.core.alias.RelayAliasResult
+import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.crypto.EncryptionKey
 import com.passforge.core.crypto.VaultCrypto
 import com.passforge.core.crypto.VaultManifest
@@ -76,6 +77,7 @@ class VaultRepository(
     private val itemKeys = mutableMapOf<String, EncryptionKey>()
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gitSyncMutex = Mutex()
+    private val stateMutex = Mutex()
     private var pendingAutoSyncJob: Job? = null
     @Volatile
     private var skipNextAutoLock: Boolean = false
@@ -86,7 +88,11 @@ class VaultRepository(
 
     suspend fun ensureInitialized() {
         if (_authState.value is VaultAuthState.Loading) {
-            initialize()
+            stateMutex.withLock {
+                if (_authState.value is VaultAuthState.Loading) {
+                    initializeLocked()
+                }
+            }
         }
     }
 
@@ -105,17 +111,23 @@ class VaultRepository(
     }
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
+        stateMutex.withLock {
+            initializeLocked()
+        }
+    }
+
+    private suspend fun initializeLocked() {
         val manifest = db.getManifest()
         if (manifest == null) {
             _authState.value = VaultAuthState.NeedsSetup
-            return@withContext
+            return
         }
         val settings = prefs.settingsFlow.first()
         if (settings.appLockMode == AppLockMode.None) {
             val unsealed = prefs.unsealRootKey()
             if (unsealed != null) {
                 loadUnlockedWithRootKey(EncryptionKey(unsealed))
-                return@withContext
+                return
             }
         }
         _authState.value = VaultAuthState.Locked(settings)
@@ -127,27 +139,29 @@ class VaultRepository(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(masterPassword.length >= 8) { "Master password must be at least 8 characters" }
-            val now = System.currentTimeMillis()
-            val (manifest, newRootKey) = VaultCrypto.initializeVaultSystem(
-                masterPassword = masterPassword.toCharArray(),
-                nowMillis = now
-            )
-            db.saveManifest(manifest)
-            prefs.setSealedRootKey(newRootKey.bytes())
+            stateMutex.withLock {
+                val now = System.currentTimeMillis()
+                val (manifest, newRootKey) = VaultCrypto.initializeVaultSystem(
+                    masterPassword = masterPassword.toCharArray(),
+                    nowMillis = now
+                )
+                db.saveManifest(manifest)
+                prefs.setSealedRootKey(newRootKey.bytes())
 
-            val primaryVault = Vault(
-                id = UUID.randomUUID().toString(),
-                name = primaryVaultName.ifBlank { "Personal" },
-                description = "Primary encrypted vault",
-                isPrimary = true,
-                createdAt = now,
-                updatedAt = now
-            )
-            val (vaultEnv, vKey) = VaultCrypto.encryptVault(newRootKey, primaryVault)
-            db.upsertVault(vaultEnv)
-            vKey.clear()
+                val primaryVault = Vault(
+                    id = UUID.randomUUID().toString(),
+                    name = primaryVaultName.ifBlank { "Personal" },
+                    description = "Primary encrypted vault",
+                    isPrimary = true,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                val (vaultEnv, vKey) = VaultCrypto.encryptVault(newRootKey, primaryVault)
+                db.upsertVault(vaultEnv)
+                vKey.clear()
 
-            loadUnlockedWithRootKey(newRootKey)
+                loadUnlockedWithRootKey(newRootKey)
+            }
         }
     }
 
@@ -163,11 +177,13 @@ class VaultRepository(
             val pullRes = GitSyncEngine.cloneSnapshot(repoDir, config).getOrThrow()
 
             val unlockedRoot = VaultCrypto.unlockRootKey(masterPassword.toCharArray(), pullRes.manifest)
-            persistSnapshotToDb(pullRes)
-            prefs.saveGitConfig(config.remoteUrl, config.branch, config.username, config.token)
-            prefs.setSealedRootKey(unlockedRoot.bytes())
-            prefs.recordGitSyncStatus(System.currentTimeMillis(), "Restored from Git")
-            loadUnlockedWithRootKey(unlockedRoot)
+            stateMutex.withLock {
+                persistSnapshotToDb(pullRes)
+                prefs.saveGitConfig(config.remoteUrl, config.branch, config.username, config.token)
+                prefs.setSealedRootKey(unlockedRoot.bytes())
+                prefs.recordGitSyncStatus(System.currentTimeMillis(), "Restored from Git")
+                loadUnlockedWithRootKey(unlockedRoot)
+            }
         }
     }
 
@@ -176,36 +192,48 @@ class VaultRepository(
         extraPassword: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val manifest = db.getManifest() ?: error("Vault is not initialized")
-            val settings = prefs.settingsFlow.first()
-            if (settings.hasExtraPassword) {
-                require(prefs.verifyExtraPassword(extraPassword)) { "Incorrect extra password" }
+            stateMutex.withLock {
+                val manifest = db.getManifest() ?: error("Vault is not initialized")
+                val settings = prefs.settingsFlow.first()
+                if (settings.hasExtraPassword) {
+                    require(prefs.verifyExtraPassword(extraPassword)) { "Incorrect extra password" }
+                }
+                val unlocked = VaultCrypto.unlockRootKey(masterPassword.toCharArray(), manifest)
+                prefs.setSealedRootKey(unlocked.bytes())
+                loadUnlockedWithRootKey(unlocked)
             }
-            val unlocked = VaultCrypto.unlockRootKey(masterPassword.toCharArray(), manifest)
-            prefs.setSealedRootKey(unlocked.bytes())
-            loadUnlockedWithRootKey(unlocked)
             scheduleAutoSync()
         }
     }
 
     suspend fun unlockWithPin(pin: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(prefs.verifyPin(pin)) { "Incorrect PIN code" }
-            val raw = prefs.unsealRootKey() ?: error("Biometric/PIN key unavailable. Use Master Password.")
-            loadUnlockedWithRootKey(EncryptionKey(raw))
+            stateMutex.withLock {
+                require(prefs.verifyPin(pin)) { "Incorrect PIN code" }
+                val raw = prefs.unsealRootKey() ?: error("Biometric/PIN key unavailable. Use Master Password.")
+                loadUnlockedWithRootKey(EncryptionKey(raw))
+            }
             scheduleAutoSync()
         }
     }
 
     suspend fun unlockWithBiometricSuccess(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val raw = prefs.unsealRootKey() ?: error("Keystore key unavailable. Use Master Password.")
-            loadUnlockedWithRootKey(EncryptionKey(raw))
+            stateMutex.withLock {
+                val raw = prefs.unsealRootKey() ?: error("Keystore key unavailable. Use Master Password.")
+                loadUnlockedWithRootKey(EncryptionKey(raw))
+            }
             scheduleAutoSync()
         }
     }
 
     suspend fun lock() = withContext(Dispatchers.IO) {
+        stateMutex.withLock {
+            lockLocked()
+        }
+    }
+
+    private suspend fun lockLocked() {
         clearSensitiveKeys()
         val settings = prefs.settingsFlow.first()
         _authState.value = if (db.getManifest() == null) {
@@ -216,18 +244,20 @@ class VaultRepository(
     }
 
     suspend fun checkAutoLockOnResume() = withContext(Dispatchers.IO) {
-        if (skipNextAutoLock) {
-            skipNextAutoLock = false
-            return@withContext
-        }
-        if (_authState.value !is VaultAuthState.Unlocked) return@withContext
-        val settings = prefs.settingsFlow.first()
-        if (settings.appLockMode == AppLockMode.None) return@withContext
-        val bgAt = prefs.getBackgroundTimestamp()
-        if (bgAt <= 0L) return@withContext
-        val elapsedSec = (System.currentTimeMillis() - bgAt) / 1000L
-        if (elapsedSec >= settings.autoLockSeconds) {
-            lock()
+        stateMutex.withLock {
+            if (skipNextAutoLock) {
+                skipNextAutoLock = false
+                return@withLock
+            }
+            if (_authState.value !is VaultAuthState.Unlocked) return@withLock
+            val settings = prefs.settingsFlow.first()
+            if (settings.appLockMode == AppLockMode.None) return@withLock
+            val bgAt = prefs.getBackgroundTimestamp()
+            if (bgAt <= 0L) return@withLock
+            val elapsedSec = (System.currentTimeMillis() - bgAt) / 1000L
+            if (elapsedSec >= settings.autoLockSeconds) {
+                lockLocked()
+            }
         }
     }
 
@@ -295,284 +325,328 @@ class VaultRepository(
     suspend fun createVault(name: String, description: String = "", colorHex: Long = 0xFF6D4AFFL): Result<Vault> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val rk = rootKey ?: error("Vault locked")
-                val now = System.currentTimeMillis()
-                val vault = Vault(
-                    id = UUID.randomUUID().toString(),
-                    name = name.trim(),
-                    description = description.trim(),
-                    colorHex = colorHex,
-                    isPrimary = false,
-                    createdAt = now,
-                    updatedAt = now
-                )
-                val (env, _) = VaultCrypto.encryptVault(rk, vault)
-                db.upsertVault(env)
-                refreshUnlockedState()
-                scheduleAutoSync()
-                vault
+                stateMutex.withLock {
+                    val rk = rootKey ?: error("Vault locked")
+                    val now = System.currentTimeMillis()
+                    val vault = Vault(
+                        id = UUID.randomUUID().toString(),
+                        name = name.trim(),
+                        description = description.trim(),
+                        colorHex = colorHex,
+                        isPrimary = false,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    val (env, _) = VaultCrypto.encryptVault(rk, vault)
+                    db.upsertVault(env)
+                    refreshUnlockedState()
+                    scheduleAutoSync()
+                    vault
+                }
             }
         }
 
     suspend fun updateVault(vault: Vault): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val rk = rootKey ?: error("Vault locked")
-            val updated = vault.copy(updatedAt = System.currentTimeMillis())
-            val (env, _) = VaultCrypto.encryptVault(rk, updated, vaultKeys[vault.id])
-            db.upsertVault(env)
-            refreshUnlockedState()
-            scheduleAutoSync()
+            stateMutex.withLock {
+                val rk = rootKey ?: error("Vault locked")
+                val updated = vault.copy(updatedAt = System.currentTimeMillis())
+                val (env, _) = VaultCrypto.encryptVault(rk, updated, vaultKeys[vault.id])
+                db.upsertVault(env)
+                refreshUnlockedState()
+                scheduleAutoSync()
+            }
         }
     }
 
     suspend fun deleteVault(vaultId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            val target = state.vaults.firstOrNull { it.id == vaultId } ?: error("Vault not found")
-            require(!target.isPrimary && state.vaults.size > 1) { "Cannot delete primary vault" }
-            val now = System.currentTimeMillis()
-            db.getAllItems().filter { it.vaultId == vaultId }.forEach { env ->
-                db.upsertItem(env.copy(deleted = true, updatedAt = now))
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val target = state.vaults.firstOrNull { it.id == vaultId } ?: error("Vault not found")
+                require(!target.isPrimary && state.vaults.size > 1) { "Cannot delete primary vault" }
+                val now = System.currentTimeMillis()
+                db.getAllItems().filter { it.vaultId == vaultId }.forEach { env ->
+                    db.upsertItem(env.copy(deleted = true, updatedAt = now))
+                }
+                db.getAllFolders().filter { it.vaultId == vaultId }.forEach { env ->
+                    db.upsertFolder(env.copy(deleted = true, updatedAt = now))
+                }
+                db.getAllVaults().firstOrNull { it.id == vaultId }?.let { env ->
+                    db.upsertVault(env.copy(deleted = true, updatedAt = now))
+                }
+                refreshUnlockedState()
+                scheduleAutoSync()
             }
-            db.getAllFolders().filter { it.vaultId == vaultId }.forEach { env ->
-                db.upsertFolder(env.copy(deleted = true, updatedAt = now))
-            }
-            db.getAllVaults().firstOrNull { it.id == vaultId }?.let { env ->
-                db.upsertVault(env.copy(deleted = true, updatedAt = now))
-            }
-            refreshUnlockedState()
-            scheduleAutoSync()
         }
     }
 
     suspend fun createFolder(vaultId: String, name: String, parentFolderId: String? = null): Result<Folder> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val vKey = vaultKeys[vaultId] ?: error("Vault key unavailable")
-                val now = System.currentTimeMillis()
-                val folder = Folder(
-                    id = UUID.randomUUID().toString(),
-                    vaultId = vaultId,
-                    parentFolderId = parentFolderId,
-                    name = name.trim(),
-                    createdAt = now,
-                    updatedAt = now
-                )
-                val (env, _) = VaultCrypto.encryptFolder(vKey, folder)
-                db.upsertFolder(env)
-                refreshUnlockedState()
-                scheduleAutoSync()
-                folder
+                stateMutex.withLock {
+                    val vKey = vaultKeys[vaultId] ?: error("Vault key unavailable")
+                    val now = System.currentTimeMillis()
+                    val folder = Folder(
+                        id = UUID.randomUUID().toString(),
+                        vaultId = vaultId,
+                        parentFolderId = parentFolderId,
+                        name = name.trim(),
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    val (env, _) = VaultCrypto.encryptFolder(vKey, folder)
+                    db.upsertFolder(env)
+                    refreshUnlockedState()
+                    scheduleAutoSync()
+                    folder
+                }
             }
         }
 
     suspend fun deleteFolder(folderId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val now = System.currentTimeMillis()
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            // Move items out of folder back to vault root before deleting folder
-            state.items.filter { it.folderId == folderId }.forEach { item ->
-                saveItem(item.copy(folderId = null))
+            stateMutex.withLock {
+                val now = System.currentTimeMillis()
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                // Move items out of folder back to vault root before deleting folder
+                state.items.filter { it.folderId == folderId }.forEach { item ->
+                    saveItemLocked(item.copy(folderId = null), triggerRefreshAndSync = false)
+                }
+                db.getAllFolders().firstOrNull { it.id == folderId }?.let { env ->
+                    db.upsertFolder(env.copy(deleted = true, updatedAt = now))
+                }
+                refreshUnlockedState()
+                scheduleAutoSync()
             }
-            db.getAllFolders().firstOrNull { it.id == folderId }?.let { env ->
-                db.upsertFolder(env.copy(deleted = true, updatedAt = now))
-            }
-            refreshUnlockedState()
-            scheduleAutoSync()
         }
     }
 
     suspend fun saveItem(item: VaultItem): Result<VaultItem> = withContext(Dispatchers.IO) {
         runCatching {
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            val existing = state.items.firstOrNull { it.id == item.id }
-            val now = System.currentTimeMillis()
-            val updated = if (existing != null) {
-                val snapshot = ItemRevisionSnapshot(
-                    revision = existing.revision,
-                    title = existing.title,
-                    note = existing.note,
-                    content = existing.content,
-                    modifiedAt = existing.updatedAt
-                )
-                item.copy(
-                    revision = existing.revision + 1L,
-                    revisions = (listOf(snapshot) + existing.revisions).take(25),
-                    updatedAt = now
-                )
-            } else {
-                item.copy(createdAt = now, updatedAt = now)
+            stateMutex.withLock {
+                saveItemLocked(item, triggerRefreshAndSync = true)
             }
-            val parentKey = updated.folderId?.let { folderKeys[it] } ?: vaultKeys[updated.vaultId]
-                ?: error("Parent key unavailable")
-            val (env, _) = VaultCrypto.encryptItem(parentKey, updated, itemKeys[updated.id])
-            db.upsertItem(env)
+        }
+    }
+
+    private fun saveItemLocked(item: VaultItem, triggerRefreshAndSync: Boolean = true): VaultItem {
+        val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+        val existing = state.items.firstOrNull { it.id == item.id }
+        val now = System.currentTimeMillis()
+        val updated = if (existing != null) {
+            val snapshot = ItemRevisionSnapshot(
+                revision = existing.revision,
+                title = existing.title,
+                note = existing.note,
+                content = existing.content,
+                modifiedAt = existing.updatedAt
+            )
+            item.copy(
+                revision = existing.revision + 1L,
+                revisions = (listOf(snapshot) + existing.revisions).take(25),
+                updatedAt = now
+            )
+        } else {
+            item.copy(createdAt = now, updatedAt = now)
+        }
+        val parentKey = updated.folderId?.let { folderKeys[it] } ?: vaultKeys[updated.vaultId]
+            ?: error("Parent key unavailable")
+        val (env, _) = VaultCrypto.encryptItem(parentKey, updated, itemKeys[updated.id])
+        db.upsertItem(env)
+        if (triggerRefreshAndSync) {
             refreshUnlockedState()
             scheduleAutoSync()
-            updated
         }
+        return updated
     }
 
     suspend fun togglePin(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
-            saveItem(item.copy(isPinned = !item.isPinned)).getOrThrow()
-            Unit
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
+                saveItemLocked(item.copy(isPinned = !item.isPinned))
+                Unit
+            }
         }
     }
 
     suspend fun trashItem(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
-            val now = System.currentTimeMillis()
-            saveItem(item.copy(isTrashed = true, trashedAt = now)).getOrThrow()
-            Unit
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
+                val now = System.currentTimeMillis()
+                saveItemLocked(item.copy(isTrashed = true, trashedAt = now))
+                Unit
+            }
         }
     }
 
     suspend fun restoreItem(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
-            saveItem(item.copy(isTrashed = false, trashedAt = null)).getOrThrow()
-            Unit
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
+                saveItemLocked(item.copy(isTrashed = false, trashedAt = null))
+                Unit
+            }
         }
     }
 
     suspend fun deleteItemPermanently(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val now = System.currentTimeMillis()
-            db.getAllItems().firstOrNull { it.id == itemId }?.let { env ->
-                db.upsertItem(env.copy(deleted = true, updatedAt = now))
+            stateMutex.withLock {
+                val now = System.currentTimeMillis()
+                db.getAllItems().firstOrNull { it.id == itemId }?.let { env ->
+                    db.upsertItem(env.copy(deleted = true, updatedAt = now))
+                }
+                refreshUnlockedState()
+                scheduleAutoSync()
             }
-            refreshUnlockedState()
-            scheduleAutoSync()
         }
     }
 
     suspend fun emptyTrash(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-            val now = System.currentTimeMillis()
-            state.items.filter { it.isTrashed }.forEach { item ->
-                db.getAllItems().firstOrNull { it.id == item.id }?.let { env ->
-                    db.upsertItem(env.copy(deleted = true, updatedAt = now))
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val now = System.currentTimeMillis()
+                state.items.filter { it.isTrashed }.forEach { item ->
+                    db.getAllItems().firstOrNull { it.id == item.id }?.let { env ->
+                        db.upsertItem(env.copy(deleted = true, updatedAt = now))
+                    }
                 }
+                refreshUnlockedState()
+                scheduleAutoSync()
             }
-            refreshUnlockedState()
-            scheduleAutoSync()
         }
     }
 
     suspend fun toggleSecurityExclusion(itemId: String, exclusion: SecurityCheckExclusion): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-                val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
-                val next = if (exclusion in item.exclusions) {
-                    item.exclusions - exclusion
-                } else {
-                    item.exclusions + exclusion
+                stateMutex.withLock {
+                    val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                    val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
+                    val next = if (exclusion in item.exclusions) {
+                        item.exclusions - exclusion
+                    } else {
+                        item.exclusions + exclusion
+                    }
+                    saveItemLocked(item.copy(exclusions = next))
+                    Unit
                 }
-                saveItem(item.copy(exclusions = next)).getOrThrow()
-                Unit
             }
         }
 
     suspend fun addAttachmentFromUri(itemId: String, uri: Uri): Result<AttachmentMeta> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-                val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
-                val iKey = itemKeys[item.id] ?: error("Item key unavailable")
-
-                var fileName = "attachment.bin"
-                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && nameIdx >= 0) {
-                        fileName = cursor.getString(nameIdx) ?: fileName
-                    }
-                }
+                val (bytes, displayName) = readUriBytesBounded(uri, maxBytes = 25 * 1024 * 1024)
+                val fileName = displayName?.takeIf { it.isNotBlank() } ?: "attachment.bin"
                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: error("Could not read file")
-
-                val (meta, chunks) = VaultCrypto.encryptAttachmentBytes(iKey, fileName, mime, bytes)
-                db.saveAttachmentChunks(meta.id, chunks)
-                saveItem(item.copy(attachments = item.attachments + meta)).getOrThrow()
-                meta
+                stateMutex.withLock {
+                    val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                    val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
+                    val iKey = itemKeys[item.id] ?: error("Item key unavailable")
+                    val (meta, chunks) = VaultCrypto.encryptAttachmentBytes(iKey, fileName, mime, bytes)
+                    db.saveAttachmentChunks(meta.id, chunks)
+                    saveItemLocked(item.copy(attachments = item.attachments + meta))
+                    meta
+                }
             }
         }
 
     suspend fun decryptAttachmentToCache(itemId: String, meta: AttachmentMeta): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val iKey = itemKeys[itemId] ?: error("Item key unavailable")
-                val chunks = db.loadAttachmentChunks(meta.id)
-                require(chunks.isNotEmpty()) { "Attachment data missing locally" }
-                val plainBytes = VaultCrypto.decryptAttachmentBytes(iKey, meta, chunks)
+                val (iKey, chunks) = stateMutex.withLock {
+                    val key = itemKeys[itemId] ?: error("Item key unavailable")
+                    val data = db.loadAttachmentChunks(meta.id)
+                    require(data.isNotEmpty()) { "Attachment data missing locally" }
+                    EncryptionKey(key.bytes()) to data
+                }
+                val plainBytes = try {
+                    VaultCrypto.decryptAttachmentBytes(iKey, meta, chunks)
+                } finally {
+                    iKey.clear()
+                }
                 val cacheDir = File(context.cacheDir, "attachments").apply { mkdirs() }
-                val outFile = File(cacheDir, "${meta.id}_${meta.fileName}")
+                val safeName = meta.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val outFile = File(cacheDir, "${meta.id}_$safeName")
                 outFile.writeBytes(plainBytes)
                 outFile
             }
         }
 
     suspend fun recordGeneratedPassword(password: String) = withContext(Dispatchers.IO) {
-        val rk = rootKey ?: return@withContext
-        val state = _authState.value as? VaultAuthState.Unlocked ?: return@withContext
-        val now = System.currentTimeMillis()
-        val entry = PasswordHistoryEntry(UUID.randomUUID().toString(), password, now)
-        val twoWeeksAgo = now - 14L * 24L * 3600L * 1000L
-        val updated = (listOf(entry) + state.passwordHistory)
-            .filter { it.createdAt >= twoWeeksAgo }
-            .distinctBy { it.password }
-            .take(50)
-        db.savePasswordHistory(VaultCrypto.encryptPasswordHistory(rk, updated, now))
-        refreshUnlockedState()
+        stateMutex.withLock {
+            val rk = rootKey ?: return@withLock
+            val state = _authState.value as? VaultAuthState.Unlocked ?: return@withLock
+            val now = System.currentTimeMillis()
+            val entry = PasswordHistoryEntry(UUID.randomUUID().toString(), password, now)
+            val twoWeeksAgo = now - 14L * 24L * 3600L * 1000L
+            val updated = (listOf(entry) + state.passwordHistory)
+                .filter { it.createdAt >= twoWeeksAgo }
+                .distinctBy { it.password }
+                .take(50)
+            db.savePasswordHistory(VaultCrypto.encryptPasswordHistory(rk, updated, now))
+            refreshUnlockedState()
+            scheduleAutoSync()
+        }
     }
 
     suspend fun clearPasswordHistory() = withContext(Dispatchers.IO) {
-        val rk = rootKey ?: return@withContext
-        db.savePasswordHistory(VaultCrypto.encryptPasswordHistory(rk, emptyList()))
-        refreshUnlockedState()
+        stateMutex.withLock {
+            val rk = rootKey ?: return@withLock
+            db.savePasswordHistory(VaultCrypto.encryptPasswordHistory(rk, emptyList()))
+            refreshUnlockedState()
+            scheduleAutoSync()
+        }
     }
 
     suspend fun changeMasterPassword(newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(newPassword.length >= 8) { "Master password must be at least 8 characters" }
-            val rk = rootKey ?: error("Locked")
-            val oldManifest = db.getManifest() ?: error("Manifest missing")
-            val newManifest = VaultCrypto.changeMasterPassword(newPassword.toCharArray(), rk, oldManifest)
-            db.saveManifest(newManifest)
+            stateMutex.withLock {
+                val rk = rootKey ?: error("Locked")
+                val oldManifest = db.getManifest() ?: error("Manifest missing")
+                val newManifest = VaultCrypto.changeMasterPassword(newPassword.toCharArray(), rk, oldManifest)
+                db.saveManifest(newManifest)
+            }
+            scheduleAutoSync()
         }
     }
 
     suspend fun syncWithGit(): Result<String> = withContext(Dispatchers.IO) {
         gitSyncMutex.withLock {
             runCatching {
-                val manifest = db.getManifest() ?: error("Vault not initialized")
                 val config = prefs.loadGitSyncConfig()
                 require(config.remoteUrl.isNotBlank()) { "Configure a Git remote URL in Settings first" }
 
-                val localSnapshot = EncryptedSyncSnapshot(
-                    manifest = manifest,
-                    vaults = db.getAllVaults(),
-                    folders = db.getAllFolders(),
-                    items = db.getAllItems(),
-                    passwordHistory = db.getPasswordHistory(),
-                    attachmentChunks = db.loadAllAttachmentChunks()
-                )
+                val localSnapshot = stateMutex.withLock {
+                    val manifest = db.getManifest() ?: error("Vault not initialized")
+                    EncryptedSyncSnapshot(
+                        manifest = manifest,
+                        vaults = db.getAllVaults(),
+                        folders = db.getAllFolders(),
+                        items = db.getAllItems(),
+                        passwordHistory = db.getPasswordHistory(),
+                        attachmentChunks = db.loadAllAttachmentChunks()
+                    )
+                }
                 val result = GitSyncEngine.syncWithRemote(
                     repoDir = db.gitRepoDir(),
                     localSnapshot = localSnapshot,
                     config = config
                 ).getOrThrow()
 
-                persistSnapshotToDb(result.mergedSnapshot)
-                if (rootKey != null) refreshUnlockedState()
+                stateMutex.withLock {
+                    persistSnapshotToDb(result.mergedSnapshot)
+                    if (rootKey != null) refreshUnlockedState()
+                }
                 val activeCount = result.mergedSnapshot.items.count { !it.deleted }
                 val msg = if (result.pushedFiles > 0) {
                     "Pushed ${result.pushedFiles} encrypted files ($activeCount items)"
@@ -606,12 +680,20 @@ class VaultRepository(
                     it.content is ItemContent.Login &&
                     SecurityCheckExclusion.SkipCompromisedPassword !in it.exclusions
             }
+            val uniquePasswords = activeLogins
+                .map { (it.content as ItemContent.Login).password }
+                .filter { it.isNotBlank() }
+                .distinct()
+            val countsByPassword = mutableMapOf<String, Int>()
+            for (pw in uniquePasswords) {
+                countsByPassword[pw] = SecurityAnalyzer.checkPasswordPwnedCount(pw).getOrThrow()
+            }
             val map = mutableMapOf<String, Int>()
             var compromisedCount = 0
             for (item in activeLogins) {
                 val pw = (item.content as ItemContent.Login).password
                 if (pw.isBlank()) continue
-                val count = SecurityAnalyzer.checkPasswordPwnedCount(pw).getOrElse { 0 }
+                val count = countsByPassword[pw] ?: 0
                 map[item.id] = count
                 if (count > 0) compromisedCount++
             }
@@ -699,7 +781,9 @@ class VaultRepository(
                 password = password,
                 fileName = name
             ).getOrThrow()
-            val (importedItems, importedFolders) = persistPlainBundleBatch(result.bundle, targetVaultId)
+            val (importedItems, importedFolders) = stateMutex.withLock {
+                persistPlainBundleBatch(result.bundle, targetVaultId)
+            }
             val folderNote = if (importedFolders > 0) " and $importedFolders folder(s)" else ""
             "Imported $importedItems item(s)$folderNote (${result.format.displayName})."
         }
@@ -709,11 +793,13 @@ class VaultRepository(
         withContext(Dispatchers.IO) {
             runCatching {
                 val bundle = ImportExportEngine.importEncrypted(jsonText, backupPassword.toCharArray()).getOrThrow()
-                val current = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-                val fallbackVaultId = current.vaults.firstOrNull { it.isPrimary }?.id
-                    ?: current.vaults.firstOrNull()?.id
-                    ?: error("No vault available")
-                persistPlainBundleBatch(bundle, fallbackVaultId).first
+                stateMutex.withLock {
+                    val current = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                    val fallbackVaultId = current.vaults.firstOrNull { it.isPrimary }?.id
+                        ?: current.vaults.firstOrNull()?.id
+                        ?: error("No vault available")
+                    persistPlainBundleBatch(bundle, fallbackVaultId).first
+                }
             }
         }
 
@@ -725,11 +811,13 @@ class VaultRepository(
                     targetVaultId = targetVaultId,
                     fileName = "import.csv"
                 ).getOrThrow()
-                persistPlainBundleBatch(result.bundle, targetVaultId).first
+                stateMutex.withLock {
+                    persistPlainBundleBatch(result.bundle, targetVaultId).first
+                }
             }
         }
 
-    private fun readUriBytesBounded(uri: Uri): Pair<ByteArray, String?> {
+    private fun readUriBytesBounded(uri: Uri, maxBytes: Int = 32 * 1024 * 1024): Pair<ByteArray, String?> {
         var displayName: String? = null
         runCatching {
             context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -741,7 +829,6 @@ class VaultRepository(
         }
         val input = context.contentResolver.openInputStream(uri)
             ?: error("Could not read selected file")
-        val maxBytes = 32 * 1024 * 1024
         val out = ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)
         var total = 0
@@ -750,7 +837,7 @@ class VaultRepository(
                 val n = stream.read(buf)
                 if (n <= 0) break
                 total += n
-                require(total <= maxBytes) { "Selected file exceeds 32 MiB size limit" }
+                require(total <= maxBytes) { "Selected file exceeds ${maxBytes / (1024 * 1024)} MiB size limit" }
                 out.write(buf, 0, n)
             }
         }
@@ -831,18 +918,13 @@ class VaultRepository(
 
     fun findAutofillMatches(packageName: String?, webDomain: String?): List<VaultItem> {
         val state = _authState.value as? VaultAuthState.Unlocked ?: return emptyList()
-        val domain = webDomain?.lowercase()?.removePrefix("www.")
+        val domain = DomainMatcher.extractHost(webDomain)
         val pkg = packageName?.lowercase()
         return state.items.filter { item ->
             if (item.isTrashed || item.content !is ItemContent.Login) return@filter false
             val login = item.content as ItemContent.Login
             val domainMatch = domain != null && login.websites.any { site ->
-                val clean = site.lowercase()
-                    .removePrefix("https://")
-                    .removePrefix("http://")
-                    .removePrefix("www.")
-                    .substringBefore("/")
-                clean.contains(domain) || domain.contains(clean)
+                DomainMatcher.hostsMatch(site, domain)
             }
             val pkgMatch = pkg != null && login.packageNames.any { it.equals(pkg, ignoreCase = true) }
             domainMatch || pkgMatch
@@ -856,13 +938,12 @@ class VaultRepository(
 
     fun findPasskeyMatches(rpId: String, allowedCredentialIds: Set<String> = emptySet()): List<Pair<VaultItem, com.passforge.core.domain.PasskeyRecord>> {
         val state = _authState.value as? VaultAuthState.Unlocked ?: return emptyList()
-        val normRp = rpId.lowercase().removePrefix("www.")
+        val normRp = DomainMatcher.extractHost(rpId).orEmpty()
         val out = mutableListOf<Pair<VaultItem, com.passforge.core.domain.PasskeyRecord>>()
         state.items.filter { !it.isTrashed && it.content is ItemContent.Login }.forEach { item ->
             val login = item.content as ItemContent.Login
             login.passkeys.forEach { pk ->
-                val pkRp = pk.rpId.lowercase().removePrefix("www.")
-                val rpMatch = normRp.isBlank() || pkRp == normRp || normRp.endsWith(".$pkRp") || pkRp.endsWith(".$normRp")
+                val rpMatch = normRp.isBlank() || DomainMatcher.hostsMatch(pk.rpId, normRp)
                 val idMatch = allowedCredentialIds.isEmpty() || pk.credentialId in allowedCredentialIds
                 if (rpMatch && idMatch) out.add(item to pk)
             }

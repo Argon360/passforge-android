@@ -71,6 +71,11 @@ class PasskeyProviderActivity : FragmentActivity() {
             val scope = rememberCoroutineScope()
             var errorMsg by remember { mutableStateOf<String?>(null) }
 
+            LaunchedEffect(Unit) {
+                repo.ensureInitialized()
+                repo.checkAutoLockOnResume()
+            }
+
             PassForgeTheme(themeMode = settings.themeMode) {
                 when (val s = authState) {
                     is VaultAuthState.Unlocked -> {
