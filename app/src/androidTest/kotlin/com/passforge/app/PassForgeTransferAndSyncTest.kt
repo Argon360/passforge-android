@@ -1,0 +1,213 @@
+package com.passforge.app
+
+import android.net.Uri
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.core.content.FileProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.passforge.app.data.AppLockMode
+import com.passforge.app.data.VaultAuthState
+import com.passforge.core.domain.ItemContent
+import com.passforge.core.domain.VaultItem
+import com.passforge.core.transfer.ExportFormat
+import com.passforge.core.transfer.ImportFormat
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+@RunWith(AndroidJUnit4::class)
+class PassForgeTransferAndSyncTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun ensureUnlocked() {
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText("Create Encrypted Vault").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Unlock Vault").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Unlock with PIN").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        if (composeRule.onAllNodesWithText("Create Encrypted Vault").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Master Password (min 8 chars)").performTextInput("TestMaster!2026")
+            composeRule.onNodeWithText("Confirm Master Password").performTextInput("TestMaster!2026")
+            composeRule.onNodeWithText("Create Encrypted Vault").performClick()
+        } else if (composeRule.onAllNodesWithText("Unlock with PIN").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Use Master Password instead").performClick()
+            composeRule.onNodeWithText("Master Password").performTextInput("TestMaster!2026")
+            composeRule.onNodeWithText("Unlock Vault").performClick()
+        } else if (composeRule.onAllNodesWithText("Unlock Vault").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Master Password").performTextInput("TestMaster!2026")
+            composeRule.onNodeWithText("Unlock Vault").performClick()
+        }
+
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun pushButtonShortcutAndExportImportUiDialogsDoNotCrash() {
+        // 1. Tap manual Push to Private Repo button when unconfigured -> shows Settings shortcut
+        composeRule.onNodeWithTag("push_repo_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Settings").fetchSemanticsNodes().size >= 2 ||
+                composeRule.onAllNodesWithText("Configure a Git remote URL in Settings first").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Configure a Git remote URL in Settings first").assertIsDisplayed()
+
+        // Navigate to Settings via bottom bar
+        composeRule.onAllNodesWithText("Settings").let { nodes ->
+            nodes[0].performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Settings & Git Sync").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Scroll to Import/Export controls and verify all buttons + Encrypted export dialog open cleanly
+        composeRule.onNodeWithText("Import Passwords / Vault").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export Enc").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Encrypted Backup Password").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Export JSON").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export CSV").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun androidContentUriExportImportAllFormatsAndAutoLockSuppression() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as PassForgeApp
+        val repo = app.repository
+        val state = repo.authState.value as VaultAuthState.Unlocked
+        val primaryVaultId = state.vaults.first { it.isPrimary }.id
+
+        val tempDir = File(context.cacheDir, "attachments").apply { mkdirs() }
+        val encFile = File(tempDir, "test_backup.passforge.enc.json")
+        val jsonFile = File(tempDir, "test_plain.json")
+        val csvFile = File(tempDir, "test_export.csv")
+
+        runBlocking {
+            // Seed a login item
+            val seeded = VaultItem(
+                id = UUID.randomUUID().toString(),
+                vaultId = primaryVaultId,
+                title = "Device Seed Login",
+                content = ItemContent.Login(
+                    email = "seed@device.local",
+                    password = "DeviceSeed#2026!",
+                    websites = listOf("https://device.local")
+                ),
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            repo.saveItem(seeded).getOrThrow()
+
+            // Export Encrypted, JSON, and CSV via Android FileProvider content:// URIs
+            val encUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", encFile)
+            val jsonUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", jsonFile)
+            val csvUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", csvFile)
+
+            assertTrue(repo.exportToUri(encUri, ExportFormat.PassForgeEncrypted, "Backup!123").isSuccess)
+            assertTrue(repo.exportToUri(jsonUri, ExportFormat.PassForgeJson).isSuccess)
+            assertTrue(repo.exportToUri(csvUri, ExportFormat.Csv).isSuccess)
+            assertTrue(encFile.length() > 50)
+            assertTrue(jsonFile.length() > 50)
+            assertTrue(csvFile.readText().contains("Device Seed Login"))
+
+            // Inspect & re-import encrypted backup and verify primary vault stays primary
+            assertEquals(ImportFormat.PassForgeEncrypted, repo.inspectImportUri(encUri).getOrThrow())
+            val encMsg = repo.importFromUri(encUri, primaryVaultId, "Backup!123").getOrThrow()
+            assertTrue(encMsg.contains("PassForge Encrypted Backup"))
+            val afterEnc = repo.authState.value as VaultAuthState.Unlocked
+            assertTrue(afterEnc.vaults.any { it.isPrimary })
+
+            // Import Proton Pass ZIP through ContentResolver Uri
+            val protonZipFile = File(tempDir, "proton_export.zip")
+            val protonJson = """
+                {"vaults":{"v":{"name":"Main","items":[{"itemId":"1","state":1,"data":{"metadata":{"name":"Proton Device","note":"ok"},"type":"login","content":{"itemEmail":"p@dev.local","password":"ProtonDevice#9"}}}]}}}
+            """.trimIndent()
+            protonZipFile.writeBytes(
+                ByteArrayOutputStream().apply {
+                    ZipOutputStream(this).use { zos ->
+                        zos.putNextEntry(ZipEntry("Proton Pass/data.json"))
+                        zos.write(protonJson.encodeToByteArray())
+                        zos.closeEntry()
+                    }
+                }.toByteArray()
+            )
+            val protonUri = Uri.fromFile(protonZipFile)
+            val protonMsg = repo.importFromUri(protonUri, primaryVaultId).getOrThrow()
+            assertTrue(protonMsg.contains("Proton Pass"))
+
+            // Import Bitwarden JSON
+            val bwFile = File(tempDir, "bitwarden.json")
+            bwFile.writeText(
+                """{"encrypted":false,"folders":[{"id":"f1","name":"BW Folder"}],"items":[{"type":1,"folderId":"f1","name":"BW Device","login":{"username":"bw@dev.local","password":"BwDevice#9","uris":[{"uri":"https://bw.local"}]}}]}"""
+            )
+            val bwMsg = repo.importFromUri(Uri.fromFile(bwFile), primaryVaultId).getOrThrow()
+            assertTrue(bwMsg.contains("Bitwarden JSON"))
+
+            // Import KeePass XML
+            val kpFile = File(tempDir, "keepass.xml")
+            kpFile.writeText(
+                """<KeePassFile><Root><Group><Name>DB</Name><Group><Name>KP Folder</Name><Entry><String><Key>Title</Key><Value>KP Device</Value></String><String><Key>UserName</Key><Value>kp</Value></String><String><Key>Password</Key><Value>KpDevice#9</Value></String></Entry></Group></Group></Root></KeePassFile>"""
+            )
+            val kpMsg = repo.importFromUri(Uri.fromFile(kpFile), primaryVaultId).getOrThrow()
+            assertTrue(kpMsg.contains("KeePass XML"))
+
+            // Import 1Password .1pux
+            val onePuxFile = File(tempDir, "export.1pux")
+            onePuxFile.writeBytes(
+                ByteArrayOutputStream().apply {
+                    ZipOutputStream(this).use { zos ->
+                        zos.putNextEntry(ZipEntry("export.data"))
+                        zos.write(
+                            """{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","overview":{"title":"1P Device"},"details":{"loginFields":[{"designation":"username","value":"1p@dev.local"},{"designation":"password","value":"1pDevice#9"}]}}]}]}]}""".encodeToByteArray()
+                        )
+                        zos.closeEntry()
+                    }
+                }.toByteArray()
+            )
+            val oneMsg = repo.importFromUri(Uri.fromFile(onePuxFile), primaryVaultId).getOrThrow()
+            assertTrue(oneMsg.contains("1Password"))
+
+            val finalState = repo.authState.value as VaultAuthState.Unlocked
+            val titles = finalState.items.map { it.title }
+            assertTrue("Proton Device" in titles)
+            assertTrue("BW Device" in titles)
+            assertTrue("KP Device" in titles)
+            assertTrue("1P Device" in titles)
+
+            // Verify suppressNextAutoLock protects against Immediate auto-lock when returning from file picker
+            app.preferences.setLockMode(AppLockMode.MasterPassword)
+            app.preferences.setAutoLockSeconds(0)
+            app.preferences.recordBackgroundTimestamp(System.currentTimeMillis() - 5_000L)
+            repo.suppressNextAutoLock()
+            repo.checkAutoLockOnResume()
+            assertTrue(repo.authState.value is VaultAuthState.Unlocked)
+
+            // Restore defaults so suite tests aren't affected
+            app.preferences.setAutoLockSeconds(60)
+        }
+    }
+}

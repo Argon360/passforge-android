@@ -23,7 +23,9 @@ class PassForgeUiTest {
     fun setupVaultCreateLoginAndVerifyTabs() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithText("Create Encrypted Vault").fetchSemanticsNodes().isNotEmpty() ||
-                composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Unlock Vault").fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Unlock with PIN").fetchSemanticsNodes().isNotEmpty()
         }
 
         if (composeRule.onAllNodesWithText("Create Encrypted Vault").fetchSemanticsNodes().isNotEmpty()) {
@@ -31,6 +33,19 @@ class PassForgeUiTest {
             composeRule.onNodeWithText("Confirm Master Password").performTextInput("TestMaster!2026")
             composeRule.onNodeWithText("Create Encrypted Vault").performClick()
 
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty()
+            }
+        } else if (composeRule.onAllNodesWithText("Unlock with PIN").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Use Master Password instead").performClick()
+            composeRule.onNodeWithText("Master Password").performTextInput("TestMaster!2026")
+            composeRule.onNodeWithText("Unlock Vault").performClick()
+            composeRule.waitUntil(timeoutMillis = 20_000) {
+                composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty()
+            }
+        } else if (composeRule.onAllNodesWithText("Unlock Vault").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithText("Master Password").performTextInput("TestMaster!2026")
+            composeRule.onNodeWithText("Unlock Vault").performClick()
             composeRule.waitUntil(timeoutMillis = 20_000) {
                 composeRule.onAllNodesWithText("All Vaults").fetchSemanticsNodes().isNotEmpty()
             }
