@@ -131,6 +131,6 @@ The Security Center audits all active (non-trashed) Login items:
 * **Clear Clipboard Automatically:** Wipe copied sensitive fields after **1 min** (default), **3 min**, or **Never**. Sensitive clips are flagged with `EXTRA_IS_SENSITIVE` on Android 13+ so keyboard history hides them.
 
 ### Import / Export & Appearance
-* **Export Enc / Import Enc:** Create or restore password-protected `.passforge.enc.json` backup files (Argon2id + AES-256-GCM) via Android's file picker.
-* **Export CSV / Import CSV:** Import standard `name,url,username,password,note,totp` CSV files from other password managers into your primary vault, or export logins as CSV.
+* **Import Passwords / Vault:** Auto-detects PassForge (`.enc.json`, `.json`), Proton Pass (`.zip` / `.json`), Bitwarden (`.json` / `.csv`), 1Password (`.1pux` / `.1pif` / `.csv`), KeePass (`.xml` / `.csv`), Chrome, Firefox, Apple Passwords / Safari, LastPass, Dashlane, and Keeper exports. Encrypted backups prompt for their decryption password automatically.
+* **Export Enc / Export JSON / Export CSV:** Export password-protected `.passforge.enc.json` backups (Argon2id + AES-256-GCM), portable `.json` bundles, or standard `.csv` logins via Android's file saver.
 * **Default Alias Domain & Theme:** Set your preferred alias domain and switch between **Dark**, **Light**, or **System** theme.

@@ -261,7 +261,8 @@ class MainActivity : FragmentActivity() {
                                         onToggleExclusion = { excl ->
                                             scope.launch { app.repository.toggleSecurityExclusion(item.id, excl) }
                                         },
-                                        onSaveUpdatedItem = { updated -> scope.launch { app.repository.saveItem(updated) } }
+                                        onSaveUpdatedItem = { updated -> scope.launch { app.repository.saveItem(updated) } },
+                                        onBeforeExternalLaunch = { app.repository.suppressNextAutoLock() }
                                     )
                                 }
                             }

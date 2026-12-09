@@ -19,7 +19,9 @@ import com.passforge.core.security.SecurityReport
 import com.passforge.core.sync.EncryptedSyncSnapshot
 import com.passforge.core.sync.GitSyncConfig
 import com.passforge.core.sync.GitSyncEngine
+import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportExportEngine
+import com.passforge.core.transfer.ImportFormat
 import com.passforge.core.transfer.PlainBackupBundle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 
@@ -61,6 +64,12 @@ class VaultRepository(
     private val vaultKeys = mutableMapOf<String, EncryptionKey>()
     private val folderKeys = mutableMapOf<String, EncryptionKey>()
     private val itemKeys = mutableMapOf<String, EncryptionKey>()
+    @Volatile
+    private var skipNextAutoLock: Boolean = false
+
+    fun suppressNextAutoLock() {
+        skipNextAutoLock = true
+    }
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         val manifest = db.getManifest()
@@ -171,6 +180,10 @@ class VaultRepository(
     }
 
     suspend fun checkAutoLockOnResume() = withContext(Dispatchers.IO) {
+        if (skipNextAutoLock) {
+            skipNextAutoLock = false
+            return@withContext
+        }
         if (_authState.value !is VaultAuthState.Unlocked) return@withContext
         val settings = prefs.settingsFlow.first()
         if (settings.appLockMode == AppLockMode.None) return@withContext
@@ -561,62 +574,212 @@ class VaultRepository(
         }
     }
 
-    fun exportEncryptedBackup(backupPassword: String): Result<String> = runCatching {
-        require(backupPassword.length >= 4) { "Backup password too short" }
-        val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-        ImportExportEngine.exportEncrypted(
-            PlainBackupBundle(
-                exportedAt = System.currentTimeMillis(),
-                vaults = state.vaults,
-                folders = state.folders,
-                items = state.items
-            ),
-            backupPassword.toCharArray()
-        )
+    suspend fun exportEncryptedBackup(backupPassword: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(backupPassword.length >= 4) { "Backup password must be at least 4 characters" }
+            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+            ImportExportEngine.exportEncrypted(
+                PlainBackupBundle(
+                    exportedAt = System.currentTimeMillis(),
+                    vaults = state.vaults,
+                    folders = state.folders,
+                    items = state.items
+                ),
+                backupPassword.toCharArray()
+            )
+        }
+    }
+
+    suspend fun exportToUri(
+        uri: Uri,
+        format: ExportFormat,
+        backupPassword: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Vault is locked")
+            val text = when (format) {
+                ExportFormat.PassForgeEncrypted -> {
+                    val pw = backupPassword.orEmpty()
+                    require(pw.length >= 4) { "Backup password must be at least 4 characters" }
+                    ImportExportEngine.exportEncrypted(
+                        PlainBackupBundle(
+                            exportedAt = System.currentTimeMillis(),
+                            vaults = state.vaults,
+                            folders = state.folders,
+                            items = state.items
+                        ),
+                        pw.toCharArray()
+                    )
+                }
+                ExportFormat.PassForgeJson -> ImportExportEngine.exportJson(
+                    PlainBackupBundle(
+                        exportedAt = System.currentTimeMillis(),
+                        vaults = state.vaults,
+                        folders = state.folders,
+                        items = state.items
+                    )
+                )
+                ExportFormat.Csv -> ImportExportEngine.exportCsv(state.items)
+            }
+            val out = context.contentResolver.openOutputStream(uri)
+                ?: error("Could not open selected destination for writing")
+            out.use { it.write(text.encodeToByteArray()) }
+            val exportedCount = if (format == ExportFormat.Csv) {
+                state.items.count { !it.isTrashed && it.content is ItemContent.Login }
+            } else {
+                state.items.size
+            }
+            "Exported $exportedCount item(s) to ${format.extensionLabel}."
+        }
+    }
+
+    suspend fun inspectImportUri(uri: Uri): Result<ImportFormat> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (bytes, name) = readUriBytesBounded(uri)
+            ImportExportEngine.inspectNeedsPassword(bytes, name).getOrThrow()
+        }
+    }
+
+    suspend fun importFromUri(
+        uri: Uri,
+        targetVaultId: String,
+        password: String? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (bytes, name) = readUriBytesBounded(uri)
+            val result = ImportExportEngine.importAuto(
+                rawBytes = bytes,
+                targetVaultId = targetVaultId,
+                password = password,
+                fileName = name
+            ).getOrThrow()
+            val (importedItems, importedFolders) = persistPlainBundleBatch(result.bundle, targetVaultId)
+            val folderNote = if (importedFolders > 0) " and $importedFolders folder(s)" else ""
+            "Imported $importedItems item(s)$folderNote (${result.format.displayName})."
+        }
     }
 
     suspend fun importEncryptedBackup(jsonText: String, backupPassword: String): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val bundle = ImportExportEngine.importEncrypted(jsonText, backupPassword.toCharArray()).getOrThrow()
-                val rk = rootKey ?: error("Locked")
                 val current = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-                val existingVaultIds = current.vaults.map { it.id }.toSet()
-
-                bundle.vaults.forEach { v ->
-                    val targetVault = if (v.id in existingVaultIds) v.copy(isPrimary = false) else v.copy(isPrimary = false)
-                    val (env, _) = VaultCrypto.encryptVault(rk, targetVault, vaultKeys[targetVault.id])
-                    db.upsertVault(env)
-                }
-                refreshUnlockedState()
-                bundle.folders.forEach { f ->
-                    val vKey = vaultKeys[f.vaultId] ?: return@forEach
-                    val (env, _) = VaultCrypto.encryptFolder(vKey, f, folderKeys[f.id])
-                    db.upsertFolder(env)
-                }
-                refreshUnlockedState()
-                bundle.items.forEach { item ->
-                    val parentKey = item.folderId?.let { folderKeys[it] } ?: vaultKeys[item.vaultId] ?: return@forEach
-                    val (env, _) = VaultCrypto.encryptItem(parentKey, item, itemKeys[item.id])
-                    db.upsertItem(env)
-                }
-                refreshUnlockedState()
-                bundle.items.size
+                val fallbackVaultId = current.vaults.firstOrNull { it.isPrimary }?.id
+                    ?: current.vaults.firstOrNull()?.id
+                    ?: error("No vault available")
+                persistPlainBundleBatch(bundle, fallbackVaultId).first
             }
         }
 
     suspend fun importCsvIntoVault(csvText: String, targetVaultId: String): Result<Int> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val imported = ImportExportEngine.importCsv(csvText, targetVaultId)
-                imported.forEach { saveItem(it).getOrThrow() }
-                imported.size
+                val result = ImportExportEngine.importAuto(
+                    rawBytes = csvText.encodeToByteArray(),
+                    targetVaultId = targetVaultId,
+                    fileName = "import.csv"
+                ).getOrThrow()
+                persistPlainBundleBatch(result.bundle, targetVaultId).first
             }
         }
 
-    fun exportCsv(): Result<String> = runCatching {
-        val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
-        ImportExportEngine.exportCsv(state.items)
+    private fun readUriBytesBounded(uri: Uri): Pair<ByteArray, String?> {
+        var displayName: String? = null
+        runCatching {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (cursor.moveToFirst() && nameIdx >= 0) {
+                    displayName = cursor.getString(nameIdx)
+                }
+            }
+        }
+        val input = context.contentResolver.openInputStream(uri)
+            ?: error("Could not read selected file")
+        val maxBytes = 32 * 1024 * 1024
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        input.use { stream ->
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+                require(total <= maxBytes) { "Selected file exceeds 32 MiB size limit" }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray() to displayName
+    }
+
+    private fun persistPlainBundleBatch(
+        bundle: PlainBackupBundle,
+        fallbackVaultId: String
+    ): Pair<Int, Int> {
+        val rk = rootKey ?: error("Vault is locked")
+        val current = _authState.value as? VaultAuthState.Unlocked ?: error("Vault is locked")
+        val existingPrimaryIds = current.vaults.filter { it.isPrimary }.map { it.id }.toSet()
+
+        val tempVaultKeys = mutableMapOf<String, EncryptionKey>()
+        val tempFolderKeys = mutableMapOf<String, EncryptionKey>()
+        vaultKeys.forEach { (id, key) -> tempVaultKeys[id] = key }
+        folderKeys.forEach { (id, key) -> tempFolderKeys[id] = key }
+
+        val newlyCreatedKeys = mutableListOf<EncryptionKey>()
+        return try {
+            bundle.vaults.forEach { v ->
+                val targetVault = v.copy(isPrimary = v.id in existingPrimaryIds)
+                val existingKey = tempVaultKeys[targetVault.id]
+                val (env, key) = VaultCrypto.encryptVault(rk, targetVault, existingKey)
+                if (existingKey == null) {
+                    tempVaultKeys[targetVault.id] = key
+                    newlyCreatedKeys.add(key)
+                }
+                db.upsertVault(env)
+            }
+
+            var folderCount = 0
+            bundle.folders.forEach { f ->
+                val resolvedVaultId = if (tempVaultKeys.containsKey(f.vaultId)) f.vaultId else fallbackVaultId
+                val vKey = tempVaultKeys[resolvedVaultId] ?: return@forEach
+                val adjusted = if (resolvedVaultId == f.vaultId) f else f.copy(vaultId = resolvedVaultId)
+                val existingKey = tempFolderKeys[adjusted.id]
+                val (env, fKey) = VaultCrypto.encryptFolder(vKey, adjusted, existingKey)
+                if (existingKey == null) {
+                    tempFolderKeys[adjusted.id] = fKey
+                    newlyCreatedKeys.add(fKey)
+                }
+                db.upsertFolder(env)
+                folderCount++
+            }
+
+            var itemCount = 0
+            bundle.items.forEach { item ->
+                val resolvedVaultId = if (tempVaultKeys.containsKey(item.vaultId)) item.vaultId else fallbackVaultId
+                val resolvedFolderId = item.folderId?.takeIf { tempFolderKeys.containsKey(it) }
+                val parentKey = resolvedFolderId?.let { tempFolderKeys[it] } ?: tempVaultKeys[resolvedVaultId]
+                    ?: return@forEach
+                val adjusted = item.copy(vaultId = resolvedVaultId, folderId = resolvedFolderId)
+                val existingItemKey = itemKeys[adjusted.id]
+                val (env, iKey) = VaultCrypto.encryptItem(parentKey, adjusted, existingItemKey)
+                if (existingItemKey == null) {
+                    newlyCreatedKeys.add(iKey)
+                }
+                db.upsertItem(env)
+                itemCount++
+            }
+
+            refreshUnlockedState()
+            itemCount to folderCount
+        } finally {
+            newlyCreatedKeys.forEach { it.clear() }
+        }
+    }
+
+    suspend fun exportCsv(): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+            ImportExportEngine.exportCsv(state.items)
+        }
     }
 
     fun findAutofillMatches(packageName: String?, webDomain: String?): List<VaultItem> {

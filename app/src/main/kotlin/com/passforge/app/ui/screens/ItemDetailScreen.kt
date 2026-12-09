@@ -91,7 +91,8 @@ fun ItemDetailScreen(
     onAddAttachment: suspend (android.net.Uri) -> Result<AttachmentMeta>,
     onDecryptAttachment: suspend (AttachmentMeta) -> Result<java.io.File>,
     onToggleExclusion: (SecurityCheckExclusion) -> Unit,
-    onSaveUpdatedItem: (VaultItem) -> Unit
+    onSaveUpdatedItem: (VaultItem) -> Unit,
+    onBeforeExternalLaunch: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -327,7 +328,11 @@ fun ItemDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Encrypted Attachments (${item.attachments.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { attachLauncher.launch(arrayOf("*/*")) }) {
+                        TextButton(onClick = {
+                            onBeforeExternalLaunch()
+                            runCatching { attachLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { statusMessage = "Could not open file picker: ${it.message}" }
+                        }) {
                             Icon(Icons.Default.AttachFile, null, modifier = Modifier.size(16.dp).padding(end = 4.dp))
                             Text("Attach File")
                         }
@@ -350,6 +355,7 @@ fun ItemDetailScreen(
                                             setDataAndType(uri, meta.mimeType)
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
+                                        onBeforeExternalLaunch()
                                         runCatching { context.startActivity(Intent.createChooser(viewIntent, "Open Attachment")) }
                                             .onFailure { statusMessage = "Decrypted to ${file.name}" }
                                     }.onFailure { statusMessage = "Decrypt failed: ${it.message}" }

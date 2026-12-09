@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,8 @@ import com.passforge.app.data.ThemeMode
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.data.VaultRepository
 import com.passforge.app.security.KeystoreHelper
+import com.passforge.core.transfer.ExportFormat
+import com.passforge.core.transfer.ImportFormat
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -82,42 +85,79 @@ fun SettingsScreen(
     var showPinDialog by remember { mutableStateOf(false) }
     var showExtraPwDialog by remember { mutableStateOf(false) }
     var showChangeMasterDialog by remember { mutableStateOf(false) }
-    var showExportEncDialog by remember { mutableStateOf(false) }
-    var showImportEncDialog by remember { mutableStateOf<String?>(null) }
+    var showExportEncDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingImportUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportFormatName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+    var transferBusy by remember { mutableStateOf(false) }
 
     val primaryVaultId = unlocked.vaults.firstOrNull { it.isPrimary }?.id ?: unlocked.vaults.firstOrNull()?.id.orEmpty()
 
-    var pendingExportText by remember { mutableStateOf<String?>(null) }
-    val createDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val content = pendingExportText
-        pendingExportText = null
-        if (uri != null && content != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(content.encodeToByteArray()) }
-            }.onSuccess { statusBanner = "Backup exported successfully." }
-                .onFailure { statusBanner = "Export error: ${it.message}" }
+    fun handleExportUri(uri: Uri?) {
+        val formatName = pendingExportFormatName
+        val password = pendingExportPassword
+        pendingExportFormatName = null
+        pendingExportPassword = null
+        if (uri == null || formatName == null) return
+        val format = runCatching { ExportFormat.valueOf(formatName) }.getOrNull() ?: return
+        transferBusy = true
+        scope.launch {
+            repo.exportToUri(uri, format, password)
+                .onSuccess { statusBanner = it }
+                .onFailure { statusBanner = "Export failed: ${it.message}" }
+            transferBusy = false
         }
     }
 
-    val importEncLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-            }.onSuccess { text -> showImportEncDialog = text }
-                .onFailure { statusBanner = "Could not read file: ${it.message}" }
+    val createJsonDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        handleExportUri(uri)
+    }
+
+    val createCsvDocLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        handleExportUri(uri)
+    }
+
+    val importAnyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (primaryVaultId.isEmpty()) {
+            statusBanner = "Import failed: no primary vault available."
+            return@rememberLauncherForActivityResult
+        }
+        transferBusy = true
+        scope.launch {
+            repo.inspectImportUri(uri)
+                .onSuccess { format ->
+                    if (format == ImportFormat.PassForgeEncrypted) {
+                        transferBusy = false
+                        pendingImportUriString = uri.toString()
+                    } else {
+                        repo.importFromUri(uri, primaryVaultId)
+                            .onSuccess { statusBanner = it }
+                            .onFailure { statusBanner = "Import failed: ${it.message}" }
+                        transferBusy = false
+                    }
+                }
+                .onFailure { err ->
+                    transferBusy = false
+                    statusBanner = "Import failed: ${err.message}"
+                }
         }
     }
 
-    val importCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && primaryVaultId.isNotEmpty()) {
-            scope.launch {
-                val text = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-                }.getOrDefault("")
-                repo.importCsvIntoVault(text, primaryVaultId)
-                    .onSuccess { count -> statusBanner = "Imported $count login(s) from CSV." }
-                    .onFailure { statusBanner = "CSV import error: ${it.message}" }
+    fun launchExport(format: ExportFormat, password: String? = null) {
+        pendingExportFormatName = format.name
+        pendingExportPassword = password
+        repo.suppressNextAutoLock()
+        runCatching {
+            when (format) {
+                ExportFormat.Csv -> createCsvDocLauncher.launch(format.defaultFileName)
+                ExportFormat.PassForgeJson, ExportFormat.PassForgeEncrypted ->
+                    createJsonDocLauncher.launch(format.defaultFileName)
             }
+        }.onFailure {
+            pendingExportFormatName = null
+            pendingExportPassword = null
+            statusBanner = "Could not open file saver: ${it.message}"
         }
     }
 
@@ -321,29 +361,46 @@ fun SettingsScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Import, Export & Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showExportEncDialog = true }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Upload, null, modifier = Modifier.padding(end = 4.dp))
-                            Text("Export Enc")
-                        }
-                        OutlinedButton(onClick = { importEncLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Default.Download, null, modifier = Modifier.padding(end = 4.dp))
-                            Text("Import Enc")
+                    Text(
+                        "Import auto-detects PassForge (.enc.json, .json), Proton Pass (.zip/.json), Bitwarden (.json/.csv), 1Password (.1pux/.1pif/.csv), KeePass (.xml/.csv), Chrome, Firefox, Safari, LastPass, Dashlane, and Keeper.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        enabled = !transferBusy,
+                        onClick = {
+                            repo.suppressNextAutoLock()
+                            runCatching { importAnyLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { statusBanner = "Could not open file picker: ${it.message}" }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (transferBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Download, null, modifier = Modifier.padding(end = 6.dp))
+                            Text("Import Passwords / Vault")
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = {
-                                repo.exportCsv().onSuccess { csv ->
-                                    pendingExportText = csv
-                                    createDocLauncher.launch("passforge-export.csv")
-                                }
-                            },
+                            enabled = !transferBusy,
+                            onClick = { showExportEncDialog = true },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Upload, null, modifier = Modifier.padding(end = 4.dp))
+                            Text("Export Enc")
+                        }
+                        OutlinedButton(
+                            enabled = !transferBusy,
+                            onClick = { launchExport(ExportFormat.PassForgeJson) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Export JSON") }
+                        OutlinedButton(
+                            enabled = !transferBusy,
+                            onClick = { launchExport(ExportFormat.Csv) },
                             modifier = Modifier.weight(1f)
                         ) { Text("Export CSV") }
-                        OutlinedButton(onClick = { importCsvLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) {
-                            Text("Import CSV")
-                        }
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -459,40 +516,58 @@ fun SettingsScreen(
             onDismissRequest = { showExportEncDialog = false },
             title = { Text("Encrypted Backup Password") },
             text = {
-                OutlinedTextField(value = pw, onValueChange = { pw = it }, label = { Text("Backup encryption password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(
+                    value = pw,
+                    onValueChange = { pw = it },
+                    label = { Text("Backup encryption password (4+ chars)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    repo.exportEncryptedBackup(pw).onSuccess { json ->
+                    if (pw.length < 4) {
+                        statusBanner = "Backup password must be at least 4 characters."
+                    } else {
                         showExportEncDialog = false
-                        pendingExportText = json
-                        createDocLauncher.launch("passforge-backup.passforge.enc.json")
-                    }.onFailure { statusBanner = it.message }
+                        launchExport(ExportFormat.PassForgeEncrypted, pw)
+                    }
                 }) { Text("Export") }
             },
             dismissButton = { TextButton(onClick = { showExportEncDialog = false }) { Text("Cancel") } }
         )
     }
 
-    showImportEncDialog?.let { jsonText ->
+    pendingImportUriString?.let { uriString ->
         var pw by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { showImportEncDialog = null },
+            onDismissRequest = { pendingImportUriString = null },
             title = { Text("Decrypt Backup File") },
             text = {
-                OutlinedTextField(value = pw, onValueChange = { pw = it }, label = { Text("Backup password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(
+                    value = pw,
+                    onValueChange = { pw = it },
+                    label = { Text("Backup password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        repo.importEncryptedBackup(jsonText, pw).onSuccess { count ->
-                            showImportEncDialog = null
-                            statusBanner = "Restored $count item(s) from encrypted backup."
-                        }.onFailure { statusBanner = "Import failed: ${it.message}" }
+                TextButton(
+                    enabled = !transferBusy,
+                    onClick = {
+                        pendingImportUriString = null
+                        transferBusy = true
+                        scope.launch {
+                            repo.importFromUri(Uri.parse(uriString), primaryVaultId, pw)
+                                .onSuccess { statusBanner = it }
+                                .onFailure { statusBanner = "Import failed: ${it.message}" }
+                            transferBusy = false
+                        }
                     }
-                }) { Text("Import") }
+                ) { Text("Import") }
             },
-            dismissButton = { TextButton(onClick = { showImportEncDialog = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { pendingImportUriString = null }) { Text("Cancel") } }
         )
     }
 }

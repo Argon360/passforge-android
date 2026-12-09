@@ -30,10 +30,14 @@ import com.passforge.core.totp.TotpAlgorithm
 import com.passforge.core.totp.TotpEngine
 import com.passforge.core.totp.TotpSpec
 import com.passforge.core.transfer.ImportExportEngine
+import com.passforge.core.transfer.ImportFormat
 import com.passforge.core.transfer.PlainBackupBundle
 import org.eclipse.jgit.api.Git
 import org.junit.Assert.assertArrayEquals
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -359,5 +363,181 @@ class PassForgeCoreTest {
             deviceDir.deleteRecursively()
             verifyDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `multi format import supports proton zip bitwarden keepass xml 1password and universal csv`() {
+        // 1. Proton Pass ZIP export
+        val protonJson = """
+            {
+              "encrypted": false,
+              "vaults": {
+                "v1": {
+                  "name": "Personal",
+                  "items": [
+                    {
+                      "itemId": "p1",
+                      "state": 1,
+                      "data": {
+                        "metadata": {"name": "GitHub Proton", "note": "work account"},
+                        "type": "login",
+                        "content": {
+                          "itemEmail": "dev@example.com",
+                          "itemUsername": "devuser",
+                          "password": "StrongProton#99",
+                          "urls": ["https://github.com"],
+                          "totpUri": "otpauth://totp/GitHub?secret=JBSWY3DPEHPK3PXP"
+                        },
+                        "extraFields": [
+                          {"fieldName": "RecoveryPin", "type": "hidden", "data": {"content": "9988"}}
+                        ]
+                      }
+                    },
+                    {
+                      "itemId": "p2",
+                      "state": 1,
+                      "data": {
+                        "metadata": {"name": "Safe Note", "note": "door code 1234"},
+                        "type": "note",
+                        "content": {}
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val protonZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("Proton Pass/data.json"))
+                zos.write(protonJson.encodeToByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        val protonRes = ImportExportEngine.importAuto(protonZip, "v-target", fileName = "proton.zip").getOrThrow()
+        assertEquals(ImportFormat.ProtonPassJson, protonRes.format)
+        assertEquals(2, protonRes.bundle.items.size)
+        val pLogin = protonRes.bundle.items.first().content as ItemContent.Login
+        assertEquals("dev@example.com", pLogin.email)
+        assertEquals("StrongProton#99", pLogin.password)
+        assertEquals(1, pLogin.customFields.size)
+
+        // 2. Bitwarden JSON (folders + login + card + hidden field)
+        val bwJson = """
+            {
+              "encrypted": false,
+              "folders": [{"id": "f1", "name": "Finance"}],
+              "items": [
+                {
+                  "type": 1,
+                  "folderId": "f1",
+                  "name": "Bitwarden Login",
+                  "notes": "bw note",
+                  "login": {
+                    "username": "bw@example.com",
+                    "password": "BwPassword!1",
+                    "totp": "JBSWY3DPEHPK3PXP",
+                    "uris": [{"uri": "https://bitwarden.com"}]
+                  },
+                  "fields": [{"name": "PIN", "value": "4321", "type": 1}]
+                },
+                {
+                  "type": 3,
+                  "name": "Corporate Visa",
+                  "card": {"cardholderName": "Alice", "brand": "Visa", "number": "4111111111111111", "expMonth": "12", "expYear": "2029", "code": "999"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val bwRes = ImportExportEngine.importAuto(bwJson.encodeToByteArray(), "v-target", fileName = "bw.json").getOrThrow()
+        assertEquals(ImportFormat.BitwardenJson, bwRes.format)
+        assertEquals(1, bwRes.bundle.folders.size)
+        assertEquals("Finance", bwRes.bundle.folders.single().name)
+        assertEquals(2, bwRes.bundle.items.size)
+
+        // 3. KeePass 2.x XML
+        val keepassXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <KeePassFile>
+              <Root>
+                <Group>
+                  <Name>Database</Name>
+                  <Group>
+                    <Name>Servers</Name>
+                    <Entry>
+                      <String><Key>Title</Key><Value>Prod SSH</Value></String>
+                      <String><Key>UserName</Key><Value>root</Value></String>
+                      <String><Key>Password</Key><Value>RootPass#2026</Value></String>
+                      <String><Key>URL</Key><Value>ssh://prod.example.com</Value></String>
+                      <String><Key>otp</Key><Value>JBSWY3DPEHPK3PXP</Value></String>
+                    </Entry>
+                  </Group>
+                </Group>
+              </Root>
+            </KeePassFile>
+        """.trimIndent()
+        val kpRes = ImportExportEngine.importAuto(keepassXml.encodeToByteArray(), "v-target", fileName = "db.xml").getOrThrow()
+        assertEquals(ImportFormat.KeePassXml, kpRes.format)
+        assertEquals("Servers", kpRes.bundle.folders.single().name)
+        assertEquals("Prod SSH", kpRes.bundle.items.single().title)
+
+        // 4. 1Password .1pux export.data inside ZIP
+        val onePassData = """
+            {
+              "accounts": [{
+                "vaults": [{
+                  "items": [{
+                    "categoryUuid": "001",
+                    "overview": {"title": "1P Mail", "url": "https://mail.example.com"},
+                    "details": {
+                      "notesPlain": "1p notes",
+                      "loginFields": [
+                        {"designation": "username", "value": "one@example.com"},
+                        {"designation": "password", "value": "OnePass#88"}
+                      ]
+                    }
+                  }]
+                }]
+              }]
+            }
+        """.trimIndent()
+        val onePuxZip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { zos ->
+                zos.putNextEntry(ZipEntry("export.data"))
+                zos.write(onePassData.encodeToByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        val oneRes = ImportExportEngine.importAuto(onePuxZip, "v-target", fileName = "backup.1pux").getOrThrow()
+        assertEquals(ImportFormat.OnePassword1Pux, oneRes.format)
+        assertEquals("1P Mail", oneRes.bundle.items.single().title)
+
+        // 5. UTF-8 BOM + Semicolon CSV (e.g. KeePass / European Excel / Bitwarden style)
+        val semiCsv = "\uFEFFfolder;name;login_uri;login_username;login_password;login_totp;notes\n" +
+            "Banking;MyBank;https://bank.local;alice@bank.local;BankSecret!1;JBSWY3DPEHPK3PXP;savings"
+        val csvRes = ImportExportEngine.importAuto(semiCsv.encodeToByteArray(), "v-target", fileName = "export.csv").getOrThrow()
+        assertEquals(ImportFormat.GenericCsv, csvRes.format)
+        assertEquals("Banking", csvRes.bundle.folders.single().name)
+        val csvLogin = csvRes.bundle.items.single().content as ItemContent.Login
+        assertEquals("alice@bank.local", csvLogin.email)
+        assertEquals("BankSecret!1", csvLogin.password)
+
+        // 6. Plain JSON export & auto-import roundtrip + PassForge Encrypted inspection
+        val plainJson = ImportExportEngine.exportJson(protonRes.bundle)
+        val plainRes = ImportExportEngine.importAuto(plainJson.encodeToByteArray(), "v-target", fileName = "passforge.json").getOrThrow()
+        assertEquals(ImportFormat.PassForgeJson, plainRes.format)
+        assertEquals(2, plainRes.bundle.items.size)
+
+        val encText = ImportExportEngine.exportEncrypted(protonRes.bundle, "enc-pw".toCharArray())
+        assertEquals(ImportFormat.PassForgeEncrypted, ImportExportEngine.inspectNeedsPassword(encText.encodeToByteArray()).getOrThrow())
+        val encRes = ImportExportEngine.importAuto(encText.encodeToByteArray(), "v-target", password = "enc-pw").getOrThrow()
+        assertEquals(ImportFormat.PassForgeEncrypted, encRes.format)
+        assertEquals(2, encRes.bundle.items.size)
+
+        // 7. Binary .kdbx fails cleanly with actionable message rather than crashing
+        val fakeKdbx = byteArrayOf(0x03.toByte(), 0xD9.toByte(), 0xA2.toByte(), 0x9A.toByte(), 0x67, 0xFB.toByte(), 0x4B, 0xB5.toByte())
+        val kdbxRes = ImportExportEngine.importAuto(fakeKdbx, "v-target", fileName = "vault.kdbx")
+        assertTrue(kdbxRes.isFailure)
+        assertTrue(kdbxRes.exceptionOrNull()?.message?.contains("KeePass XML") == true)
     }
 }

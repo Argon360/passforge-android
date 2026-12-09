@@ -2,6 +2,18 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.2] - 2026-12-09
+
+### Added
+- Unified **Import Passwords / Vault** picker supporting PassForge (`.enc.json`, `.json`), Proton Pass (`.zip`, `.json`), Bitwarden (`.json`, `.csv`), 1Password (`.1pux`, `.1pif`, `.csv`), KeePass (`.xml`, `.csv`), Chrome/Edge/Brave/Firefox/Safari/Apple Passwords, LastPass, Dashlane, and Keeper exports.
+- Direct **Export JSON** option alongside **Export Enc** and **Export CSV**.
+- Semicolon/tab/comma delimiter auto-detection and UTF-8 BOM handling for international CSV exports.
+
+### Fixed
+- Fixed import/export crashes caused by running Argon2id encryption and ContentResolver file I/O on the main UI thread.
+- Prevented auto-lock from locking the vault and dropping state when returning from Android's document picker.
+- Added bounded streaming file reads (32 MiB cap), separated `text/csv` vs `application/json` `CreateDocument` MIME types, preserved `isPrimary` vault flags on restore, and switched bulk imports to single-pass batch encryption.
+
 ## [1.0.1] - 2026-12-08
 
 ### Added
