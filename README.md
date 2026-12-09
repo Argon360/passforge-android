@@ -1,42 +1,33 @@
-# PassForge Android
+# PassForge
 
-Open-source, offline-first password manager for Android written in Kotlin and Jetpack Compose. All vaults, folders, items, password history, and file attachments are encrypted locally with AES-256-GCM before hitting disk or syncing to your own private Git repository.
+PassForge is an open-source, offline-first password manager for Android. It keeps your entire vault encrypted locally on your device and uses your own private Git repository for cross-device backup and sync, with no third-party cloud servers, accounts, subscriptions, or analytics.
 
-No accounts, analytics, telemetry, or paywalls. Every feature is unlocked locally.
+## Why PassForge?
 
-## Features
-- **Zero-Knowledge Encryption (`:core`):** Argon2id master key derivation (`MasterKey -> RootKey -> VaultKey -> FolderKey / ItemKey -> FileKey`), AES-256-GCM encryption with domain-separated AAD tags, and chunked attachment encryption (`FileDataV2`).
-- **8 Item Categories:** Logins (with built-in TOTP 2FA authenticator), Email Aliases, Credit Cards, Secure Notes, Identities, Wi-Fi Networks (with scannable Wi-Fi QR codes), SSH Keys (on-device Ed25519 generation), and Custom Items with custom/hidden fields.
-- **Organization & Recovery:** Multiple vaults, folders, pinned items, search & category filters, revision history (up to 25 revisions per item), and soft-delete Trash.
-- **Generators:** Random password, memorable passphrase, username/alias, and Ed25519 SSH key generators with encrypted 14-day history.
-- **Security Center:** Weak password detection, password reuse alerts, missing 2FA tracking, per-item exclusions, and optional k-anonymity HIBP breach checks (`api.pwnedpasswords.com`, only the first 5 SHA-1 hex characters are ever sent).
-- **Android Integration:** System `AutofillService` with autosave prompt, Android 14+ `CredentialProviderService` (ECDSA P-256 passkeys), Biometric / PIN / Master Password + Extra Password lock, `FLAG_SECURE` screenshot blocking, and auto-clearing sensitive clipboard entries.
-- **Private Git Sync & Backups:** Encrypted Git sync over HTTPS + PAT (`manifest.json`, `vaults/*.enc.json`, `folders/*.enc.json`, `items/*.enc.json`, `attachments/*/*.enc`), plus CSV and encrypted `.passforge.enc.json` import/export.
+Most password managers lock useful features like TOTP authenticators, security audits, or multi-device sync behind paid tiers, or require trusting a company's hosted servers with your vault. PassForge keeps everything under your own control:
 
-## Download APK
-Signed release APKs and `.sha256` checksums are published as versioned [Releases](https://github.com/Argon360/passforge-android/releases) on every version update to `main` and every `v*` release tag:
+- **Your data stays yours:** Logins, notes, cards, identities, file attachments, and password history stay on your phone and are encrypted before touching storage or Git.
+- **Sync anywhere with Git:** Point the app at any private Git repository (GitHub, GitLab, Gitea, or self-hosted) to back up and sync encrypted snapshots across devices.
+- **Native Android experience:** Built with Kotlin and Jetpack Compose, with system Autofill, Android passkeys, biometric/PIN lock, and clipboard auto-clear.
 
-- **Latest Release APK:** https://github.com/Argon360/passforge-android/releases/latest
-- **All Releases:** https://github.com/Argon360/passforge-android/releases
-- **CI Build Artifacts:** https://github.com/Argon360/passforge-android/actions
-- **Release Notes:** See [CHANGELOG.md](CHANGELOG.md)
-- **Usage Guide:** See [USER_MANUAL.md](USER_MANUAL.md)
+## What You Can Store & Do
 
-## Private Git Vault Sync
-1. Create an empty **private** repository on GitHub, GitLab, Gitea, or self-hosted Git, plus a Personal Access Token with read/write repo access.
-2. Open **Settings -> Private Git Encrypted Sync**, enter the HTTPS URL, branch, username, and PAT, then tap **Save Config**.
-3. Tap **Push to Repo** in Settings or the cloud upload button in the **Vaults** top bar to commit and push encrypted envelopes.
+- **Vault items:** Logins with built-in 2FA TOTP codes, email aliases, credit cards, secure notes, identities, Wi-Fi networks (with scannable QR codes), SSH keys, encrypted attachments, and custom entries.
+- **Organization:** Multiple vaults, folders, pinned favorites, search, item revision history, and trash recovery.
+- **Generators & security checks:** Random password, passphrase, username/alias, and SSH key generators, alongside weak/reused password, missing 2FA, and optional breach checks.
+- **Easy migration:** Auto-detects and imports exports from Proton Pass, Bitwarden, 1Password, KeePass, Chrome, Firefox, Safari/Apple Passwords, LastPass, Dashlane, and Keeper, plus encrypted PassForge backups, JSON, and CSV.
 
-Only ciphertext files leave your device; your vault passwords and keys never touch the Git remote.
+## Download & Usage
 
-## Build & Test
+- **Download APK:** Grab the latest signed release from [Releases](https://github.com/Argon360/passforge-android/releases/latest).
+- **User Guide:** See [USER_MANUAL.md](USER_MANUAL.md) for setup, autofill, backups, and private Git sync instructions.
+- **Changelog:** See [CHANGELOG.md](CHANGELOG.md) for version history.
+
+## Building from Source
+
+The repository is organized into two Gradle modules: `:core` (cryptography, models, generators, sync, import/export) and `:app` (Android UI, storage, autofill, and credential provider).
+
 ```bash
 ./gradlew :core:test
 ./gradlew :app:assembleDebug
-```
-
-To build a release-signed APK locally, export `PASSFORGE_KEYSTORE_PATH`, `PASSFORGE_KEYSTORE_PASSWORD`, `PASSFORGE_KEY_ALIAS`, and `PASSFORGE_KEY_PASSWORD`, then run:
-
-```bash
-./gradlew :app:assembleRelease
 ```
