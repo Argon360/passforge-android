@@ -14,10 +14,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.VaultAuthState
+import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.VaultItem
+import com.passforge.core.passkeys.WebAuthnCodec
 import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportFormat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -81,6 +85,10 @@ class PassForgeTransferAndSyncTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Settings & Git Sync").fetchSemanticsNodes().isNotEmpty()
         }
+
+        // Verify new production settings controls & dialogs
+        composeRule.onNodeWithText("Auto-sync on vault changes & unlock").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Email Alias Relay & Forwarding").performScrollTo().assertIsDisplayed()
 
         // Scroll to Import/Export controls and verify all buttons + Encrypted export dialog open cleanly
         composeRule.onNodeWithText("Import Passwords / Vault").performScrollTo().assertIsDisplayed()
@@ -208,6 +216,39 @@ class PassForgeTransferAndSyncTest {
 
             // Restore defaults so suite tests aren't affected
             app.preferences.setAutoLockSeconds(60)
+
+            // Verify Alias Relay sealed token + Auto-Sync settings roundtrip on Android Keystore
+            app.preferences.setAutoSyncEnabled(true)
+            app.preferences.saveAliasRelayConfig(
+                provider = AliasRelayProvider.SimpleLogin,
+                baseUrl = "https://app.simplelogin.io",
+                zoneOrDomain = "",
+                forwardTo = "me@real.org",
+                token = "sl_secret_token_99"
+            )
+            val loadedRelay = app.preferences.loadAliasRelayConfig()
+            assertEquals(AliasRelayProvider.SimpleLogin, loadedRelay.provider)
+            assertEquals("sl_secret_token_99", loadedRelay.apiToken)
+            assertTrue(app.preferences.settingsFlow.first().autoSyncEnabled)
+            app.preferences.setAutoSyncEnabled(false)
+            app.preferences.saveAliasRelayConfig(AliasRelayProvider.LocalOnly, "", "", "", "")
+
+            // Verify WebAuthn P-256 passkey registration + assertion signing on Android ART
+            val req = WebAuthnCodec.parseCreateRequestJson(
+                """{"rp":{"id":"demo.passforge.local","name":"Demo"},"user":{"id":"dTE","name":"u@demo.local","displayName":"User"},"challenge":"Y2hhbA"}"""
+            )
+            val (pkRec, regJson) = WebAuthnCodec.createRegistration(req, "https://demo.passforge.local", context.packageName)
+            assertTrue(regJson.contains("attestationObject"))
+            val (updatedPk, authJson) = WebAuthnCodec.createAssertion(pkRec, "Y2hhbDI", "https://demo.passforge.local", context.packageName)
+            assertEquals(1L, updatedPk.signCount)
+            assertTrue(authJson.contains("signature"))
+            val respObj = com.passforge.core.crypto.PassForgeJson.parseToJsonElement(authJson)
+                .let { (it as kotlinx.serialization.json.JsonObject)["response"] as kotlinx.serialization.json.JsonObject }
+            val authData = WebAuthnCodec.b64UrlDecode((respObj["authenticatorData"] as kotlinx.serialization.json.JsonPrimitive).content)
+            val clientJson = WebAuthnCodec.b64UrlDecode((respObj["clientDataJSON"] as kotlinx.serialization.json.JsonPrimitive).content)
+            val sigBytes = WebAuthnCodec.b64UrlDecode((respObj["signature"] as kotlinx.serialization.json.JsonPrimitive).content)
+            val hash = MessageDigest.getInstance("SHA-256").digest(clientJson)
+            assertTrue(WebAuthnCodec.verifyAssertionSignature(pkRec.publicKeySpkiBase64, authData, hash, sigBytes))
         }
     }
 }

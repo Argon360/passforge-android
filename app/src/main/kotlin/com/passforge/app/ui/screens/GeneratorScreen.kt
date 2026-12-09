@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.passforge.app.ui.theme.DangerRed
 import com.passforge.app.ui.theme.SuccessGreen
 import com.passforge.app.ui.theme.WarningAmber
+import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.domain.PasswordHistoryEntry
 import com.passforge.core.domain.SshKeyType
 import com.passforge.core.generators.PassphraseOptions
@@ -56,6 +58,7 @@ import com.passforge.core.generators.UsernameGenerator
 import com.passforge.core.generators.WordSeparator
 import com.passforge.core.security.PasswordScore
 import com.passforge.core.security.PasswordStrengthAnalyzer
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
@@ -67,7 +70,10 @@ fun GeneratorScreen(
     passwordHistory: List<PasswordHistoryEntry>,
     onCopy: (label: String, value: String, sensitive: Boolean) -> Unit,
     onSavePasswordToHistory: (String) -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    relayProvider: AliasRelayProvider = AliasRelayProvider.LocalOnly,
+    hasRelayToken: Boolean = false,
+    onProvisionRelayAlias: (suspend (String) -> Result<String>)? = null
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -95,7 +101,7 @@ fun GeneratorScreen(
             ) {
                 when (selectedTab) {
                     0 -> PasswordGeneratorTab(onCopy, onSavePasswordToHistory)
-                    1 -> UsernameAliasTab(defaultAliasDomain, onCopy)
+                    1 -> UsernameAliasTab(defaultAliasDomain, onCopy, relayProvider, hasRelayToken, onProvisionRelayAlias)
                     2 -> SshKeyTab(onCopy)
                     3 -> PasswordHistoryTab(passwordHistory, onCopy, onClearHistory)
                 }
@@ -237,12 +243,18 @@ private fun PasswordGeneratorTab(
 @Composable
 private fun UsernameAliasTab(
     defaultDomain: String,
-    onCopy: (String, String, Boolean) -> Unit
+    onCopy: (String, String, Boolean) -> Unit,
+    relayProvider: AliasRelayProvider = AliasRelayProvider.LocalOnly,
+    hasRelayToken: Boolean = false,
+    onProvisionRelayAlias: (suspend (String) -> Result<String>)? = null
 ) {
+    val scope = rememberCoroutineScope()
     var username by remember { mutableStateOf(UsernameGenerator.generateUsername()) }
     var aliasHint by remember { mutableStateOf("shopping") }
     var aliasDomain by remember { mutableStateOf(defaultDomain) }
     var generatedAlias by remember { mutableStateOf(UsernameGenerator.generateAliasEmail("shopping", defaultDomain)) }
+    var relayBusy by remember { mutableStateOf(false) }
+    var relayStatus by remember { mutableStateOf<String?>(null) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -262,18 +274,53 @@ private fun UsernameAliasTab(
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Email Alias Generator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (relayProvider != AliasRelayProvider.LocalOnly && hasRelayToken) {
+                Text(
+                    "Relay active: ${relayProvider.label}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SuccessGreen
+                )
+            } else {
+                Text(
+                    "Local placeholder only — configure SimpleLogin, addy.io, or Cloudflare in Settings for real forwarding.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarningAmber
+                )
+            }
             OutlinedTextField(value = aliasHint, onValueChange = { aliasHint = it }, label = { Text("Prefix / Site hint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = aliasDomain, onValueChange = { aliasDomain = it }, label = { Text("Alias Domain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text(generatedAlias, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+            relayStatus?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { generatedAlias = UsernameGenerator.generateAliasEmail(aliasHint, aliasDomain) },
                     modifier = Modifier.weight(1f)
-                ) { Text("Regenerate") }
+                ) { Text("Local") }
                 Button(
                     onClick = { onCopy("Alias Email", generatedAlias, false) },
                     modifier = Modifier.weight(1f)
                 ) { Text("Copy") }
+            }
+            if (relayProvider != AliasRelayProvider.LocalOnly && hasRelayToken && onProvisionRelayAlias != null) {
+                Button(
+                    enabled = !relayBusy,
+                    onClick = {
+                        relayBusy = true
+                        relayStatus = null
+                        scope.launch {
+                            onProvisionRelayAlias(aliasHint)
+                                .onSuccess { email ->
+                                    generatedAlias = email
+                                    relayStatus = "Created forwarding alias via ${relayProvider.label}"
+                                }
+                                .onFailure { relayStatus = "Relay error: ${it.message}" }
+                            relayBusy = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (relayBusy) "Provisioning..." else "Provision Forwarding Alias (${relayProvider.label})")
+                }
             }
         }
     }

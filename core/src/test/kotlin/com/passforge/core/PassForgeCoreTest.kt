@@ -1,5 +1,8 @@
 package com.passforge.core
 
+import com.passforge.core.alias.AliasRelayConfig
+import com.passforge.core.alias.AliasRelayProvider
+import com.passforge.core.alias.EmailAliasRelayEngine
 import com.passforge.core.crypto.AesGcmCipher
 import com.passforge.core.crypto.BadAuthTagException
 import com.passforge.core.crypto.Base64Codec
@@ -20,6 +23,7 @@ import com.passforge.core.generators.PasswordGenerator
 import com.passforge.core.generators.RandomPasswordOptions
 import com.passforge.core.generators.SshKeyGenerator
 import com.passforge.core.generators.UsernameGenerator
+import com.passforge.core.passkeys.WebAuthnCodec
 import com.passforge.core.security.PasswordScore
 import com.passforge.core.security.PasswordStrengthAnalyzer
 import com.passforge.core.security.SecurityAnalyzer
@@ -32,10 +36,13 @@ import com.passforge.core.totp.TotpSpec
 import com.passforge.core.transfer.ImportExportEngine
 import com.passforge.core.transfer.ImportFormat
 import com.passforge.core.transfer.PlainBackupBundle
+import com.sun.net.httpserver.HttpServer
 import org.eclipse.jgit.api.Git
 import org.junit.Assert.assertArrayEquals
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetSocketAddress
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -539,5 +546,134 @@ class PassForgeCoreTest {
         val kdbxRes = ImportExportEngine.importAuto(fakeKdbx, "v-target", fileName = "vault.kdbx")
         assertTrue(kdbxRes.isFailure)
         assertTrue(kdbxRes.exceptionOrNull()?.message?.contains("KeePass XML") == true)
+    }
+
+    @Test
+    fun `webauthn codec creates cbor passkey registration and verifies es256 assertion`() {
+        val createJson = """
+            {
+              "rp": {"id": "example.com", "name": "Example Corp"},
+              "user": {"id": "dXNlci0x", "name": "alice@example.com", "displayName": "Alice"},
+              "challenge": "Y2hhbGxlbmdlLTEyMzQ"
+            }
+        """.trimIndent()
+        val parsedCreate = WebAuthnCodec.parseCreateRequestJson(createJson)
+        val (record, regJson) = WebAuthnCodec.createRegistration(
+            req = parsedCreate,
+            origin = "https://example.com",
+            callingPackageName = "com.android.chrome"
+        )
+        assertEquals("example.com", record.rpId)
+        assertTrue(regJson.contains("attestationObject"))
+        assertTrue(regJson.contains("authenticatorData"))
+
+        val getJson = """
+            {
+              "rpId": "example.com",
+              "challenge": "YXNzZXJ0LWNoYWxsZW5nZQ",
+              "allowCredentials": [{"type": "public-key", "id": "${record.credentialId}"}]
+            }
+        """.trimIndent()
+        val parsedGet = WebAuthnCodec.parseGetRequestJson(getJson)
+        assertTrue(record.credentialId in parsedGet.allowedCredentialIds)
+
+        val (updatedRecord, authJson) = WebAuthnCodec.createAssertion(
+            record = record,
+            challengeBase64Url = parsedGet.challengeBase64Url,
+            origin = "https://example.com",
+            callingPackageName = "com.android.chrome"
+        )
+        assertEquals(1L, updatedRecord.signCount)
+
+        val authRespObj = PassForgeJson.parseToJsonElement(authJson)
+            .let { (it as kotlinx.serialization.json.JsonObject)["response"] as kotlinx.serialization.json.JsonObject }
+        val authData = WebAuthnCodec.b64UrlDecode(
+            (authRespObj["authenticatorData"] as kotlinx.serialization.json.JsonPrimitive).content
+        )
+        val clientDataBytes = WebAuthnCodec.b64UrlDecode(
+            (authRespObj["clientDataJSON"] as kotlinx.serialization.json.JsonPrimitive).content
+        )
+        val sig = WebAuthnCodec.b64UrlDecode(
+            (authRespObj["signature"] as kotlinx.serialization.json.JsonPrimitive).content
+        )
+        val clientDataHash = MessageDigest.getInstance("SHA-256").digest(clientDataBytes)
+        assertTrue(WebAuthnCodec.verifyAssertionSignature(record.publicKeySpkiBase64, authData, clientDataHash, sig))
+    }
+
+    @Test
+    fun `email alias relays provision and toggle real forwarding rules`() {
+        var slEnabled = true
+        var cfEnabled = true
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/user_info") { ex ->
+            val body = """{"name":"Alice","email":"alice@real.org"}""".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api/alias/random/new") { ex ->
+            val body = """{"id":"42","email":"shop.x1y2@sl.local","enabled":true,"mailboxes":[{"email":"alice@real.org"}]}""".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api/aliases/42/toggle") { ex ->
+            slEnabled = !slEnabled
+            val body = """{"enabled":$slEnabled}""".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api/aliases/42") { ex ->
+            val body = """{"id":"42","enabled":$slEnabled}""".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api/v1/aliases") { ex ->
+            val body = """{"data":{"id":"addy-9","email":"shop@you.anonaddy.com","active":true}}""".encodeToByteArray()
+            ex.sendResponseHeaders(201, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/api/v1/active-aliases/addy-9") { ex ->
+            ex.sendResponseHeaders(204, -1)
+        }
+        server.createContext("/client/v4/zones/z1/email/routing/rules/cf-7") { ex ->
+            val raw = ex.requestBody.readBytes().decodeToString()
+            if (ex.requestMethod == "PUT" && raw.contains("\"enabled\":false")) cfEnabled = false
+            val body = """{"success":true,"result":{"id":"cf-7","name":"PassForge","enabled":$cfEnabled,"matchers":[],"actions":[]}}""".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/client/v4/zones/z1/email/routing/rules") { ex ->
+            val body = """{"success":true,"result":{"id":"cf-7","enabled":true}}""".encodeToByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}"
+
+            val slCfg = AliasRelayConfig(AliasRelayProvider.SimpleLogin, apiToken = "sl-key", baseUrl = base)
+            assertTrue(EmailAliasRelayEngine.testConnection(slCfg).getOrThrow().contains("Alice"))
+            val slCreated = EmailAliasRelayEngine.createAlias(slCfg, "shop", "alias.local").getOrThrow()
+            assertEquals("shop.x1y2@sl.local", slCreated.email)
+            assertEquals(false, EmailAliasRelayEngine.setAliasEnabled(slCfg, "42", false).getOrThrow())
+
+            val addyCfg = AliasRelayConfig(AliasRelayProvider.AddyIo, apiToken = "addy-key", baseUrl = base, zoneOrDomain = "you.anonaddy.com")
+            val addyCreated = EmailAliasRelayEngine.createAlias(addyCfg, "shop", "alias.local").getOrThrow()
+            assertEquals("shop@you.anonaddy.com", addyCreated.email)
+            assertEquals(false, EmailAliasRelayEngine.setAliasEnabled(addyCfg, "addy-9", false).getOrThrow())
+
+            val cfCfg = AliasRelayConfig(
+                AliasRelayProvider.Cloudflare,
+                apiToken = "cf-tok",
+                baseUrl = base,
+                zoneOrDomain = "z1|mail.example.org",
+                forwardToEmail = "inbox@real.org"
+            )
+            val cfCreated = EmailAliasRelayEngine.createAlias(cfCfg, "bank", "alias.local").getOrThrow()
+            assertTrue(cfCreated.email.endsWith("@mail.example.org"))
+            assertEquals("cf-7", cfCreated.remoteId)
+            assertEquals(false, EmailAliasRelayEngine.setAliasEnabled(cfCfg, "cf-7", false).getOrThrow())
+        } finally {
+            server.stop(0)
+        }
     }
 }

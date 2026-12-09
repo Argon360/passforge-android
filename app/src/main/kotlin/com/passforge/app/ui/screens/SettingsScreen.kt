@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,13 +58,14 @@ import com.passforge.app.data.ThemeMode
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.data.VaultRepository
 import com.passforge.app.security.KeystoreHelper
+import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportFormat
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: PassForgeSettings,
@@ -81,6 +84,12 @@ fun SettingsScreen(
     var statusBanner by remember { mutableStateOf<String?>(null) }
 
     var aliasDomain by remember(settings.aliasDefaultDomain) { mutableStateOf(settings.aliasDefaultDomain) }
+    var relayProvider by remember(settings.aliasRelayProvider) { mutableStateOf(settings.aliasRelayProvider) }
+    var relayBaseUrl by remember(settings.aliasRelayBaseUrl) { mutableStateOf(settings.aliasRelayBaseUrl) }
+    var relayZoneOrDomain by remember(settings.aliasRelayZoneOrDomain) { mutableStateOf(settings.aliasRelayZoneOrDomain) }
+    var relayForwardTo by remember(settings.aliasRelayForwardTo) { mutableStateOf(settings.aliasRelayForwardTo) }
+    var relayToken by remember { mutableStateOf("") }
+    var testingRelay by remember { mutableStateOf(false) }
 
     var showPinDialog by remember { mutableStateOf(false) }
     var showExtraPwDialog by remember { mutableStateOf(false) }
@@ -245,6 +254,24 @@ fun SettingsScreen(
                     }
                     val lastTime = if (settings.lastGitSyncAt > 0L) DateFormat.getDateTimeInstance().format(Date(settings.lastGitSyncAt)) else "Never"
                     Text("Last sync: $lastTime • ${settings.lastGitSyncStatus}", style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-sync on vault changes & unlock")
+                            Text(
+                                "Debounced background push/merge when configured",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoSyncEnabled,
+                            onCheckedChange = { scope.launch { prefs.setAutoSyncEnabled(it) } }
+                        )
+                    }
                 }
             }
 
@@ -310,12 +337,13 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Autofill & Clipboard
+            // 3. Autofill, Passkeys & Clipboard
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Autofill & Clipboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Autofill, Passkeys & Clipboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     OutlinedButton(
                         onClick = {
+                            repo.suppressNextAutoLock()
                             runCatching {
                                 context.startActivity(
                                     Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
@@ -326,6 +354,24 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Set PassForge as Android Autofill Service") }
+
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        OutlinedButton(
+                            onClick = {
+                                repo.suppressNextAutoLock()
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                    )
+                                }.onFailure {
+                                    statusBanner = "Open Android Settings > Passwords, passkeys & accounts to enable PassForge."
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Enable PassForge for Passkeys & Passwords") }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -357,7 +403,129 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Import / Export, Alias Domain, Theme
+            // 4. Email Alias Forwarding Relay
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Email Alias Relay & Forwarding", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (relayProvider == AliasRelayProvider.LocalOnly) {
+                            "Local-only mode creates placeholder addresses that do not forward email unless using your own catch-all domain. Select SimpleLogin, addy.io, or Cloudflare for real forwarding."
+                        } else {
+                            "Provision and pause/resume real forwarding aliases via ${relayProvider.label}. API token is sealed in Android Keystore."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AliasRelayProvider.entries.forEach { provider ->
+                            FilterChip(
+                                selected = relayProvider == provider,
+                                onClick = { relayProvider = provider },
+                                label = { Text(provider.label) }
+                            )
+                        }
+                    }
+                    if (relayProvider != AliasRelayProvider.LocalOnly) {
+                        OutlinedTextField(
+                            value = relayToken,
+                            onValueChange = { relayToken = it },
+                            label = {
+                                Text(if (settings.hasAliasRelayToken) "Relay API Key / Token (saved — enter to replace)" else "Relay API Key / Token")
+                            },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = relayBaseUrl,
+                            onValueChange = { relayBaseUrl = it },
+                            label = { Text("Server URL (optional override)") },
+                            placeholder = { Text(relayProvider.defaultBaseUrl) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (relayProvider == AliasRelayProvider.AddyIo || relayProvider == AliasRelayProvider.Cloudflare) {
+                            OutlinedTextField(
+                                value = relayZoneOrDomain,
+                                onValueChange = { relayZoneOrDomain = it },
+                                label = {
+                                    Text(
+                                        if (relayProvider == AliasRelayProvider.Cloudflare) "Cloudflare Zone ID (or ZoneID|domain.com)"
+                                        else "addy.io Alias Domain (e.g. you.anonaddy.com)"
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (relayProvider == AliasRelayProvider.Cloudflare) {
+                            OutlinedTextField(
+                                value = relayForwardTo,
+                                onValueChange = { relayForwardTo = it },
+                                label = { Text("Forward To Inbox Email") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        prefs.saveAliasRelayConfig(
+                                            relayProvider,
+                                            relayBaseUrl,
+                                            relayZoneOrDomain,
+                                            relayForwardTo,
+                                            relayToken.takeIf { it.isNotBlank() }
+                                        )
+                                        relayToken = ""
+                                        statusBanner = "Email relay settings saved."
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Save Relay") }
+
+                            Button(
+                                enabled = !testingRelay,
+                                onClick = {
+                                    testingRelay = true
+                                    scope.launch {
+                                        prefs.saveAliasRelayConfig(
+                                            relayProvider,
+                                            relayBaseUrl,
+                                            relayZoneOrDomain,
+                                            relayForwardTo,
+                                            relayToken.takeIf { it.isNotBlank() }
+                                        )
+                                        relayToken = ""
+                                        val res = repo.testAliasRelay()
+                                        testingRelay = false
+                                        statusBanner = res.fold(
+                                            onSuccess = { it },
+                                            onFailure = { "Relay test failed: ${it.message}" }
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (testingRelay) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Text("Test Relay")
+                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    prefs.saveAliasRelayConfig(AliasRelayProvider.LocalOnly, "", "", "", "")
+                                    statusBanner = "Email alias set to local-only mode."
+                                }
+                            }
+                        ) { Text("Save Local-Only Mode") }
+                    }
+                }
+            }
+
+            // 5. Import / Export, Alias Domain, Theme
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Import, Export & Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

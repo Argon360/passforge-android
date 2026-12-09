@@ -160,11 +160,19 @@ class AutofillPickerActivity : FragmentActivity() {
         }
         val builder = Dataset.Builder()
         val user = login.email.ifBlank { login.username }
+        var hasAnyField = false
         if (usernameId != null && user.isNotBlank()) {
             setField(builder, usernameId, AutofillValue.forText(user), pres)
+            hasAnyField = true
         }
         if (passwordId != null && login.password.isNotBlank()) {
             setField(builder, passwordId, AutofillValue.forText(login.password), pres)
+            hasAnyField = true
+        }
+        if (!hasAnyField) {
+            setResult(Activity.RESULT_CANCELED)
+            finish()
+            return
         }
 
         if (copyTotp && login.totpUri.isNotBlank()) {

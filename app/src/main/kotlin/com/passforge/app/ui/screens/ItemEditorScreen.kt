@@ -38,11 +38,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.core.alias.AliasRelayProvider
+import com.passforge.core.alias.RelayAliasResult
 import com.passforge.core.domain.AddressDetails
 import com.passforge.core.domain.ContactDetails
 import com.passforge.core.domain.CreditCardBrand
@@ -59,6 +62,7 @@ import com.passforge.core.generators.PasswordGenerator
 import com.passforge.core.generators.RandomPasswordOptions
 import com.passforge.core.generators.SshKeyGenerator
 import com.passforge.core.generators.UsernameGenerator
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,8 +75,12 @@ fun ItemEditorScreen(
     defaultAliasDomain: String,
     unlocked: VaultAuthState.Unlocked,
     onBack: () -> Unit,
-    onSave: (VaultItem) -> Unit
+    onSave: (VaultItem) -> Unit,
+    relayProvider: AliasRelayProvider = AliasRelayProvider.LocalOnly,
+    hasRelayToken: Boolean = false,
+    onProvisionRelayAlias: (suspend (hint: String, note: String) -> Result<RelayAliasResult>)? = null
 ) {
+    val scope = rememberCoroutineScope()
     val category = existingItem?.content?.category ?: initialCategory
     var title by remember { mutableStateOf(existingItem?.title.orEmpty()) }
     var note by remember { mutableStateOf(existingItem?.note.orEmpty()) }
@@ -94,6 +102,10 @@ fun ItemEditorScreen(
     var aliasForward by remember { mutableStateOf(initAlias?.forwardToEmail.orEmpty()) }
     var aliasDomain by remember { mutableStateOf(initAlias?.domain?.ifBlank { defaultAliasDomain } ?: defaultAliasDomain) }
     var aliasEnabled by remember { mutableStateOf(initAlias?.isEnabled ?: true) }
+    var aliasRelayProvider by remember { mutableStateOf(initAlias?.relayProvider.orEmpty()) }
+    var aliasRelayId by remember { mutableStateOf(initAlias?.relayAliasId.orEmpty()) }
+    var relayProvisionBusy by remember { mutableStateOf(false) }
+    var relayProvisionMsg by remember { mutableStateOf<String?>(null) }
 
     // Card state
     val initCard = existingItem?.content as? ItemContent.CreditCard
@@ -170,7 +182,9 @@ fun ItemEditorScreen(
                 forwardToEmail = aliasForward.trim(),
                 domain = aliasDomain.trim(),
                 isEnabled = aliasEnabled,
-                customFields = cfList
+                customFields = cfList,
+                relayProvider = aliasRelayProvider,
+                relayAliasId = aliasRelayId
             )
             ItemCategory.CreditCard -> ItemContent.CreditCard(
                 cardHolder = cardHolder.trim(),
@@ -298,6 +312,41 @@ fun ItemEditorScreen(
                 }
 
                 ItemCategory.Alias -> {
+                    if (relayProvider != AliasRelayProvider.LocalOnly && hasRelayToken && onProvisionRelayAlias != null) {
+                        Button(
+                            enabled = !relayProvisionBusy,
+                            onClick = {
+                                relayProvisionBusy = true
+                                relayProvisionMsg = null
+                                scope.launch {
+                                    onProvisionRelayAlias(title, note)
+                                        .onSuccess { res ->
+                                            aliasEmail = res.email
+                                            aliasForward = res.forwardToEmail
+                                            aliasDomain = res.domain
+                                            aliasEnabled = res.enabled
+                                            aliasRelayProvider = res.provider.name
+                                            aliasRelayId = res.remoteId
+                                            relayProvisionMsg = "Provisioned forwarding alias via ${res.provider.label}"
+                                        }
+                                        .onFailure { relayProvisionMsg = "Relay failed: ${it.message}" }
+                                    relayProvisionBusy = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (relayProvisionBusy) "Provisioning Alias..." else "Generate Real Forwarding Alias (${relayProvider.label})")
+                        }
+                    } else {
+                        Text(
+                            "Local placeholder mode: emails are only forwarded if your domain has external catch-all routing or a Relay Provider is set in Settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    relayProvisionMsg?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
                     OutlinedTextField(value = aliasDomain, onValueChange = { aliasDomain = it }, label = { Text("Alias Domain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = aliasEmail,

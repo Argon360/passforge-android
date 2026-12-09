@@ -117,7 +117,12 @@ The Security Center audits all active (non-trashed) Login items:
    * **Username** (e.g., `git` or your Git username)
    * **Personal Access Token (PAT)** (encrypted at rest using Android Keystore)
 3. Tap **Save Config** or **Push to Repo** (you can also tap the **Cloud Upload / Push to Private Repo** button in the top bar of **Vaults** anytime after making changes).
+   * Toggle **Auto-sync on vault changes & unlock** to automatically sync debounced edits in the background whenever your vault is unlocked or modified.
    * PassForge fetches remote encrypted state, merges by item `updatedAt` timestamp (preserving deletions via encrypted tombstones), commits all encrypted `*.enc.json` / `*.enc` files, and pushes them to your private remote.
+
+### Email Alias Relay & Forwarding
+* By default, Email Aliases run in **Local Catch-All / Placeholder** mode (only usable as a real inbox if your domain has external catch-all routing).
+* To create real forwarding aliases directly inside PassForge, choose **SimpleLogin**, **addy.io (AnonAddy)**, or **Cloudflare Email Routing** under **Settings → Email Alias Relay & Forwarding**, enter your API token (sealed in Android Keystore), tap **Test Relay**, and provision/pause aliases from the **Generator** or **Alias Editor / Detail** screens.
 
 ### App Lock & Privacy
 * **Lock Mode:** Choose **Biometric**, **PinCode**, **MasterPassword**, or **None**.

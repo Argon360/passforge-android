@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.passforge.app.security.KeystoreHelper
+import com.passforge.core.alias.AliasRelayConfig
+import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.crypto.Base64Codec
 import com.passforge.core.crypto.KdfParams
 import com.passforge.core.crypto.KeyDerivation
@@ -49,6 +51,12 @@ data class PassForgeSettings(
     val hasGitToken: Boolean = false,
     val lastGitSyncAt: Long = 0L,
     val lastGitSyncStatus: String = "Never synced",
+    val autoSyncEnabled: Boolean = false,
+    val aliasRelayProvider: AliasRelayProvider = AliasRelayProvider.LocalOnly,
+    val aliasRelayBaseUrl: String = "",
+    val aliasRelayZoneOrDomain: String = "",
+    val aliasRelayForwardTo: String = "",
+    val hasAliasRelayToken: Boolean = false,
     val sealedRootKeyBase64: String? = null
 )
 
@@ -72,6 +80,12 @@ class AppPreferences(private val context: Context) {
         val GIT_TOKEN_SEALED = stringPreferencesKey("git_token_sealed")
         val LAST_SYNC_AT = longPreferencesKey("last_sync_at")
         val LAST_SYNC_STATUS = stringPreferencesKey("last_sync_status")
+        val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
+        val ALIAS_RELAY_PROVIDER = stringPreferencesKey("alias_relay_provider")
+        val ALIAS_RELAY_BASE_URL = stringPreferencesKey("alias_relay_base_url")
+        val ALIAS_RELAY_ZONE = stringPreferencesKey("alias_relay_zone")
+        val ALIAS_RELAY_FORWARD_TO = stringPreferencesKey("alias_relay_forward_to")
+        val ALIAS_RELAY_TOKEN_SEALED = stringPreferencesKey("alias_relay_token_sealed")
         val SEALED_ROOT_KEY = stringPreferencesKey("sealed_root_key")
         val LAST_UNLOCK_AT = longPreferencesKey("last_unlock_at")
     }
@@ -96,6 +110,14 @@ class AppPreferences(private val context: Context) {
             hasGitToken = !prefs[Keys.GIT_TOKEN_SEALED].isNullOrBlank(),
             lastGitSyncAt = prefs[Keys.LAST_SYNC_AT] ?: 0L,
             lastGitSyncStatus = prefs[Keys.LAST_SYNC_STATUS] ?: "Never synced",
+            autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: false,
+            aliasRelayProvider = prefs[Keys.ALIAS_RELAY_PROVIDER]?.let {
+                runCatching { AliasRelayProvider.valueOf(it) }.getOrNull()
+            } ?: AliasRelayProvider.LocalOnly,
+            aliasRelayBaseUrl = prefs[Keys.ALIAS_RELAY_BASE_URL].orEmpty(),
+            aliasRelayZoneOrDomain = prefs[Keys.ALIAS_RELAY_ZONE].orEmpty(),
+            aliasRelayForwardTo = prefs[Keys.ALIAS_RELAY_FORWARD_TO].orEmpty(),
+            hasAliasRelayToken = !prefs[Keys.ALIAS_RELAY_TOKEN_SEALED].isNullOrBlank(),
             sealedRootKeyBase64 = prefs[Keys.SEALED_ROOT_KEY]
         )
     }
@@ -268,4 +290,48 @@ class AppPreferences(private val context: Context) {
 
     suspend fun getBackgroundTimestamp(): Long =
         context.dataStore.data.first()[Keys.LAST_UNLOCK_AT] ?: 0L
+
+    suspend fun setAutoSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun saveAliasRelayConfig(
+        provider: AliasRelayProvider,
+        baseUrl: String,
+        zoneOrDomain: String,
+        forwardTo: String,
+        token: String?
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ALIAS_RELAY_PROVIDER] = provider.name
+            prefs[Keys.ALIAS_RELAY_BASE_URL] = baseUrl.trim()
+            prefs[Keys.ALIAS_RELAY_ZONE] = zoneOrDomain.trim()
+            prefs[Keys.ALIAS_RELAY_FORWARD_TO] = forwardTo.trim()
+            if (token != null) {
+                if (token.isBlank()) {
+                    prefs.remove(Keys.ALIAS_RELAY_TOKEN_SEALED)
+                } else {
+                    prefs[Keys.ALIAS_RELAY_TOKEN_SEALED] = KeystoreHelper.sealString(token.trim())
+                }
+            }
+        }
+    }
+
+    suspend fun loadAliasRelayConfig(): AliasRelayConfig {
+        val prefs = context.dataStore.data.first()
+        val provider = prefs[Keys.ALIAS_RELAY_PROVIDER]?.let {
+            runCatching { AliasRelayProvider.valueOf(it) }.getOrNull()
+        } ?: AliasRelayProvider.LocalOnly
+        val sealedToken = prefs[Keys.ALIAS_RELAY_TOKEN_SEALED]
+        val token = if (!sealedToken.isNullOrBlank()) {
+            runCatching { KeystoreHelper.unsealString(sealedToken) }.getOrDefault("")
+        } else ""
+        return AliasRelayConfig(
+            provider = provider,
+            apiToken = token,
+            baseUrl = prefs[Keys.ALIAS_RELAY_BASE_URL].orEmpty(),
+            zoneOrDomain = prefs[Keys.ALIAS_RELAY_ZONE].orEmpty(),
+            forwardToEmail = prefs[Keys.ALIAS_RELAY_FORWARD_TO].orEmpty()
+        )
+    }
 }

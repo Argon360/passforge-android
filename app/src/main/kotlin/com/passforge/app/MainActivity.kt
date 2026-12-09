@@ -220,6 +220,11 @@ class MainActivity : FragmentActivity() {
                                                 },
                                                 onClearHistory = {
                                                     scope.launch { app.repository.clearPasswordHistory() }
+                                                },
+                                                relayProvider = settings.aliasRelayProvider,
+                                                hasRelayToken = settings.hasAliasRelayToken,
+                                                onProvisionRelayAlias = { hint ->
+                                                    app.repository.createForwardedAlias(hint).map { it.email }
                                                 }
                                             )
 
@@ -262,7 +267,10 @@ class MainActivity : FragmentActivity() {
                                             scope.launch { app.repository.toggleSecurityExclusion(item.id, excl) }
                                         },
                                         onSaveUpdatedItem = { updated -> scope.launch { app.repository.saveItem(updated) } },
-                                        onBeforeExternalLaunch = { app.repository.suppressNextAutoLock() }
+                                        onBeforeExternalLaunch = { app.repository.suppressNextAutoLock() },
+                                        onToggleAliasActive = { aliasItem, targetEnabled ->
+                                            app.repository.toggleAliasActive(aliasItem, targetEnabled)
+                                        }
                                     )
                                 }
                             }
@@ -284,6 +292,11 @@ class MainActivity : FragmentActivity() {
                                             app.repository.saveItem(item)
                                             route = AppRoute.ItemDetail(item.id)
                                         }
+                                    },
+                                    relayProvider = settings.aliasRelayProvider,
+                                    hasRelayToken = settings.hasAliasRelayToken,
+                                    onProvisionRelayAlias = { hint, noteText ->
+                                        app.repository.createForwardedAlias(hint, noteText)
                                     }
                                 )
                             }

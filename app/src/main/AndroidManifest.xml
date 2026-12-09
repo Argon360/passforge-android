@@ -51,6 +51,14 @@
             android:theme="@style/Theme.PassForge"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".passkeys.PasskeyProviderActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.PassForge"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".autofill.PassForgeAutofillService"
             android:exported="true"

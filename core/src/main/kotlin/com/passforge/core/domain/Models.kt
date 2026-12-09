@@ -154,7 +154,9 @@ sealed interface ItemContent {
         val note: String = "",
         val isEnabled: Boolean = true,
         val blockedContacts: List<String> = emptyList(),
-        val customFields: List<CustomField> = emptyList()
+        val customFields: List<CustomField> = emptyList(),
+        val relayProvider: String = "",
+        val relayAliasId: String = ""
     ) : ItemContent {
         override val category: ItemCategory get() = ItemCategory.Alias
     }

@@ -97,17 +97,21 @@ object KeystoreHelper {
                 }
             }
         )
-        val infoBuilder = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle(subtitle)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            infoBuilder.setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-            )
-        } else {
-            infoBuilder.setNegativeButtonText("Use Master Password")
+        runCatching {
+            val infoBuilder = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                infoBuilder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            } else {
+                infoBuilder.setNegativeButtonText("Use Master Password")
+            }
+            prompt.authenticate(infoBuilder.build())
+        }.onFailure { err ->
+            onError(err.message ?: "Biometric authentication unavailable")
         }
-        prompt.authenticate(infoBuilder.build())
     }
 }

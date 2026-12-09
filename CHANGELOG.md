@@ -2,6 +2,21 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.3] - 2026-12-09
+
+### Added
+- **Email Alias Forwarding Relays:** Direct API integration for **SimpleLogin**, **addy.io (AnonAddy)**, and **Cloudflare Email Routing** (tokens sealed in Android Keystore), with remote alias provisioning and Pause/Activate toggling. Added clear local-only warnings when no relay is configured.
+- **Background Auto-Sync:** Configurable **Auto-sync on vault changes & unlock** toggle in Settings with a 2-second debounced background worker and mutex protection around Git operations.
+- **Android 14+ Credential Manager Passkeys & Passwords:** Full `PassForgeCredentialService` + `PasskeyProviderActivity` implementation with RFC 8152 COSE ES256 / WebAuthn Level 2 `attestationObject` registration, assertion signing with `signCount` tracking, unlock-on-demand action, and Password credential retrieval.
+- Added Settings shortcut to open Android **Passwords, passkeys & accounts** settings.
+
+### Fixed
+- **Autofill:** Fixed Android 13–15 `setAuthentication` `Presentations` builder usage, added `SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE` for Chrome/SPA autosave prompts, prevented premature TOTP clipboard copying during dataset generation in `onFillRequest`, guarded empty field selections in `AutofillPickerActivity`, tightened credit card expiry matching, and added cold-start initialization support.
+- **Biometrics:** Caught Android Keystore / `BiometricPrompt` setup errors cleanly instead of throwing uncaught exceptions.
+
+### Changed
+- Enabled R8 code shrinking and resource shrinking for release builds with dedicated ProGuard keep rules (`app/proguard-rules.pro`).
+
 ## [1.0.2] - 2026-12-09
 
 ### Added

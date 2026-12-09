@@ -51,6 +51,7 @@ class PassForgeAutofillService : AutofillService() {
 
         val app = applicationContext as PassForgeApp
         val repo = app.repository
+        runBlocking { repo.ensureInitialized() }
         val settings = runBlocking { app.preferences.settingsFlow.first() }
         val responseBuilder = FillResponse.Builder()
 
@@ -77,12 +78,10 @@ class PassForgeAutofillService : AutofillService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val presBuilder = Presentations.Builder().setMenuPresentation(presentation)
                 inline?.let { presBuilder.setInlinePresentation(it) }
-                @Suppress("DEPRECATION")
                 responseBuilder.setAuthentication(
                     parsed.allIds.toTypedArray(),
                     pending.intentSender,
-                    presentation,
-                    inline
+                    presBuilder.build()
                 )
             } else {
                 @Suppress("DEPRECATION")
@@ -155,9 +154,10 @@ class PassForgeAutofillService : AutofillService() {
 
         if (settings.autosavePromptEnabled && parsed.hasLoginFields && parsed.passwordId != null) {
             val saveIds = listOfNotNull(parsed.usernameId, parsed.passwordId).toTypedArray()
-            responseBuilder.setSaveInfo(
-                SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, saveIds).build()
-            )
+            val saveInfo = SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, saveIds)
+                .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
+                .build()
+            responseBuilder.setSaveInfo(saveInfo)
         }
 
         callback.onSuccess(if (datasetCount > 0) responseBuilder.build() else null)
@@ -212,18 +212,6 @@ class PassForgeAutofillService : AutofillService() {
             hasAnyField = true
         }
         if (!hasAnyField) return null
-
-        if (copyTotp && login.totpUri.isNotBlank()) {
-            TotpEngine.generateCode(login.totpUri).onSuccess { code ->
-                ClipboardHelper.copy(
-                    context = this,
-                    label = "2FA Code",
-                    text = code.code,
-                    isSensitive = true,
-                    clearAfterSeconds = clearClipboardSeconds
-                )
-            }
-        }
         return builder.build()
     }
 
@@ -293,11 +281,13 @@ class PassForgeAutofillService : AutofillService() {
         label: String
     ): InlinePresentation? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || spec == null) return null
-        if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
-        val slice = InlineSuggestionUi.newContentBuilder(pendingIntent)
-            .setTitle(label)
-            .build()
-            .slice
-        return InlinePresentation(slice, spec, false)
+        return runCatching {
+            if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
+            val slice = InlineSuggestionUi.newContentBuilder(pendingIntent)
+                .setTitle(label)
+                .build()
+                .slice
+            InlinePresentation(slice, spec, false)
+        }.getOrNull()
     }
 }

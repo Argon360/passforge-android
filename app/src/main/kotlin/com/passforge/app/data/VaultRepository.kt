@@ -3,6 +3,9 @@ package com.passforge.app.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.passforge.core.alias.AliasRelayProvider
+import com.passforge.core.alias.EmailAliasRelayEngine
+import com.passforge.core.alias.RelayAliasResult
 import com.passforge.core.crypto.EncryptionKey
 import com.passforge.core.crypto.VaultCrypto
 import com.passforge.core.crypto.VaultManifest
@@ -23,11 +26,18 @@ import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportExportEngine
 import com.passforge.core.transfer.ImportFormat
 import com.passforge.core.transfer.PlainBackupBundle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -64,11 +74,34 @@ class VaultRepository(
     private val vaultKeys = mutableMapOf<String, EncryptionKey>()
     private val folderKeys = mutableMapOf<String, EncryptionKey>()
     private val itemKeys = mutableMapOf<String, EncryptionKey>()
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gitSyncMutex = Mutex()
+    private var pendingAutoSyncJob: Job? = null
     @Volatile
     private var skipNextAutoLock: Boolean = false
 
     fun suppressNextAutoLock() {
         skipNextAutoLock = true
+    }
+
+    suspend fun ensureInitialized() {
+        if (_authState.value is VaultAuthState.Loading) {
+            initialize()
+        }
+    }
+
+    fun scheduleAutoSync() {
+        pendingAutoSyncJob?.cancel()
+        pendingAutoSyncJob = syncScope.launch {
+            delay(2_000L)
+            val settings = prefs.settingsFlow.first()
+            if (settings.autoSyncEnabled &&
+                settings.gitRemoteUrl.isNotBlank() &&
+                _authState.value is VaultAuthState.Unlocked
+            ) {
+                syncWithGit()
+            }
+        }
     }
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
@@ -151,6 +184,7 @@ class VaultRepository(
             val unlocked = VaultCrypto.unlockRootKey(masterPassword.toCharArray(), manifest)
             prefs.setSealedRootKey(unlocked.bytes())
             loadUnlockedWithRootKey(unlocked)
+            scheduleAutoSync()
         }
     }
 
@@ -159,6 +193,7 @@ class VaultRepository(
             require(prefs.verifyPin(pin)) { "Incorrect PIN code" }
             val raw = prefs.unsealRootKey() ?: error("Biometric/PIN key unavailable. Use Master Password.")
             loadUnlockedWithRootKey(EncryptionKey(raw))
+            scheduleAutoSync()
         }
     }
 
@@ -166,6 +201,7 @@ class VaultRepository(
         runCatching {
             val raw = prefs.unsealRootKey() ?: error("Keystore key unavailable. Use Master Password.")
             loadUnlockedWithRootKey(EncryptionKey(raw))
+            scheduleAutoSync()
         }
     }
 
@@ -273,6 +309,7 @@ class VaultRepository(
                 val (env, _) = VaultCrypto.encryptVault(rk, vault)
                 db.upsertVault(env)
                 refreshUnlockedState()
+                scheduleAutoSync()
                 vault
             }
         }
@@ -284,6 +321,7 @@ class VaultRepository(
             val (env, _) = VaultCrypto.encryptVault(rk, updated, vaultKeys[vault.id])
             db.upsertVault(env)
             refreshUnlockedState()
+            scheduleAutoSync()
         }
     }
 
@@ -303,6 +341,7 @@ class VaultRepository(
                 db.upsertVault(env.copy(deleted = true, updatedAt = now))
             }
             refreshUnlockedState()
+            scheduleAutoSync()
         }
     }
 
@@ -322,6 +361,7 @@ class VaultRepository(
                 val (env, _) = VaultCrypto.encryptFolder(vKey, folder)
                 db.upsertFolder(env)
                 refreshUnlockedState()
+                scheduleAutoSync()
                 folder
             }
         }
@@ -338,6 +378,7 @@ class VaultRepository(
                 db.upsertFolder(env.copy(deleted = true, updatedAt = now))
             }
             refreshUnlockedState()
+            scheduleAutoSync()
         }
     }
 
@@ -367,6 +408,7 @@ class VaultRepository(
             val (env, _) = VaultCrypto.encryptItem(parentKey, updated, itemKeys[updated.id])
             db.upsertItem(env)
             refreshUnlockedState()
+            scheduleAutoSync()
             updated
         }
     }
@@ -406,6 +448,7 @@ class VaultRepository(
                 db.upsertItem(env.copy(deleted = true, updatedAt = now))
             }
             refreshUnlockedState()
+            scheduleAutoSync()
         }
     }
 
@@ -419,6 +462,7 @@ class VaultRepository(
                 }
             }
             refreshUnlockedState()
+            scheduleAutoSync()
         }
     }
 
@@ -507,37 +551,39 @@ class VaultRepository(
     }
 
     suspend fun syncWithGit(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val manifest = db.getManifest() ?: error("Vault not initialized")
-            val config = prefs.loadGitSyncConfig()
-            require(config.remoteUrl.isNotBlank()) { "Configure a Git remote URL in Settings first" }
+        gitSyncMutex.withLock {
+            runCatching {
+                val manifest = db.getManifest() ?: error("Vault not initialized")
+                val config = prefs.loadGitSyncConfig()
+                require(config.remoteUrl.isNotBlank()) { "Configure a Git remote URL in Settings first" }
 
-            val localSnapshot = EncryptedSyncSnapshot(
-                manifest = manifest,
-                vaults = db.getAllVaults(),
-                folders = db.getAllFolders(),
-                items = db.getAllItems(),
-                passwordHistory = db.getPasswordHistory(),
-                attachmentChunks = db.loadAllAttachmentChunks()
-            )
-            val result = GitSyncEngine.syncWithRemote(
-                repoDir = db.gitRepoDir(),
-                localSnapshot = localSnapshot,
-                config = config
-            ).getOrThrow()
+                val localSnapshot = EncryptedSyncSnapshot(
+                    manifest = manifest,
+                    vaults = db.getAllVaults(),
+                    folders = db.getAllFolders(),
+                    items = db.getAllItems(),
+                    passwordHistory = db.getPasswordHistory(),
+                    attachmentChunks = db.loadAllAttachmentChunks()
+                )
+                val result = GitSyncEngine.syncWithRemote(
+                    repoDir = db.gitRepoDir(),
+                    localSnapshot = localSnapshot,
+                    config = config
+                ).getOrThrow()
 
-            persistSnapshotToDb(result.mergedSnapshot)
-            if (rootKey != null) refreshUnlockedState()
-            val activeCount = result.mergedSnapshot.items.count { !it.deleted }
-            val msg = if (result.pushedFiles > 0) {
-                "Pushed ${result.pushedFiles} encrypted files ($activeCount items)"
-            } else {
-                "Private repo up to date ($activeCount items)"
+                persistSnapshotToDb(result.mergedSnapshot)
+                if (rootKey != null) refreshUnlockedState()
+                val activeCount = result.mergedSnapshot.items.count { !it.deleted }
+                val msg = if (result.pushedFiles > 0) {
+                    "Pushed ${result.pushedFiles} encrypted files ($activeCount items)"
+                } else {
+                    "Private repo up to date ($activeCount items)"
+                }
+                prefs.recordGitSyncStatus(System.currentTimeMillis(), msg)
+                msg
+            }.onFailure { err ->
+                prefs.recordGitSyncStatus(System.currentTimeMillis(), "Sync error: ${err.message}")
             }
-            prefs.recordGitSyncStatus(System.currentTimeMillis(), msg)
-            msg
-        }.onFailure { err ->
-            prefs.recordGitSyncStatus(System.currentTimeMillis(), "Sync error: ${err.message}")
         }
     }
 
@@ -769,6 +815,7 @@ class VaultRepository(
             }
 
             refreshUnlockedState()
+            scheduleAutoSync()
             itemCount to folderCount
         } finally {
             newlyCreatedKeys.forEach { it.clear() }
@@ -806,4 +853,52 @@ class VaultRepository(
         val state = _authState.value as? VaultAuthState.Unlocked ?: return emptyList()
         return state.items.filter { !it.isTrashed && it.content is ItemContent.CreditCard }
     }
+
+    fun findPasskeyMatches(rpId: String, allowedCredentialIds: Set<String> = emptySet()): List<Pair<VaultItem, com.passforge.core.domain.PasskeyRecord>> {
+        val state = _authState.value as? VaultAuthState.Unlocked ?: return emptyList()
+        val normRp = rpId.lowercase().removePrefix("www.")
+        val out = mutableListOf<Pair<VaultItem, com.passforge.core.domain.PasskeyRecord>>()
+        state.items.filter { !it.isTrashed && it.content is ItemContent.Login }.forEach { item ->
+            val login = item.content as ItemContent.Login
+            login.passkeys.forEach { pk ->
+                val pkRp = pk.rpId.lowercase().removePrefix("www.")
+                val rpMatch = normRp.isBlank() || pkRp == normRp || normRp.endsWith(".$pkRp") || pkRp.endsWith(".$normRp")
+                val idMatch = allowedCredentialIds.isEmpty() || pk.credentialId in allowedCredentialIds
+                if (rpMatch && idMatch) out.add(item to pk)
+            }
+        }
+        return out
+    }
+
+    suspend fun testAliasRelay(): Result<String> = withContext(Dispatchers.IO) {
+        val cfg = prefs.loadAliasRelayConfig()
+        EmailAliasRelayEngine.testConnection(cfg)
+    }
+
+    suspend fun createForwardedAlias(prefixHint: String, note: String = ""): Result<RelayAliasResult> =
+        withContext(Dispatchers.IO) {
+            val settings = prefs.settingsFlow.first()
+            val cfg = prefs.loadAliasRelayConfig()
+            EmailAliasRelayEngine.createAlias(cfg, prefixHint, settings.aliasDefaultDomain, note)
+        }
+
+    suspend fun toggleAliasActive(item: VaultItem, targetEnabled: Boolean): Result<VaultItem> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val alias = item.content as? ItemContent.Alias ?: error("Not an alias item")
+                val finalEnabled = if (alias.relayProvider.isNotBlank() && alias.relayAliasId.isNotBlank()) {
+                    val cfg = prefs.loadAliasRelayConfig()
+                    val provider = runCatching { AliasRelayProvider.valueOf(alias.relayProvider) }.getOrNull()
+                    if (provider != null && cfg.provider == provider && cfg.isRemoteRelayConfigured) {
+                        EmailAliasRelayEngine.setAliasEnabled(cfg, alias.relayAliasId, targetEnabled).getOrThrow()
+                    } else {
+                        targetEnabled
+                    }
+                } else {
+                    targetEnabled
+                }
+                val updated = item.copy(content = alias.copy(isEnabled = finalEnabled))
+                saveItem(updated).getOrThrow()
+            }
+        }
 }

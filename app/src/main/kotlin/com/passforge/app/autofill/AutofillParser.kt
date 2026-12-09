@@ -69,6 +69,8 @@ object AutofillStructureParser {
                 } || htmlAttrs["type"] == "email" ||
                     textHint.contains("email") ||
                     textHint.contains("username") ||
+                    textHint.contains("user_id") ||
+                    textHint.contains("userid") ||
                     textHint.contains("login")
 
                 val isCardNumber = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_NUMBER } ||
@@ -76,7 +78,11 @@ object AutofillStructureParser {
                 val isCardCvv = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE } ||
                     textHint.contains("cvv") || textHint.contains("cvc") || textHint.contains("cc-csc")
                 val isCardExpiry = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE } ||
-                    textHint.contains("exp") || textHint.contains("cc-exp")
+                    textHint.contains("cc-exp") ||
+                    textHint.contains("expir") ||
+                    textHint.contains("exp_date") ||
+                    textHint.contains("expdate") ||
+                    textHint.contains("mm/yy")
 
                 when {
                     isCardNumber && cardNumberId == null -> cardNumberId = id

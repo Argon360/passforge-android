@@ -92,7 +92,8 @@ fun ItemDetailScreen(
     onDecryptAttachment: suspend (AttachmentMeta) -> Result<java.io.File>,
     onToggleExclusion: (SecurityCheckExclusion) -> Unit,
     onSaveUpdatedItem: (VaultItem) -> Unit,
-    onBeforeExternalLaunch: () -> Unit = {}
+    onBeforeExternalLaunch: () -> Unit = {},
+    onToggleAliasActive: (suspend (VaultItem, Boolean) -> Result<VaultItem>)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -222,7 +223,33 @@ fun ItemDetailScreen(
                             DetailFieldRow("Alias Email", c.aliasEmail, onCopy = { onCopy("Alias", c.aliasEmail, false) })
                             if (c.forwardToEmail.isNotBlank()) DetailFieldRow("Forwards To", c.forwardToEmail, onCopy = { onCopy("Forwarding", c.forwardToEmail, false) })
                             if (c.domain.isNotBlank()) DetailFieldRow("Domain", c.domain)
-                            Text("Status: ${if (c.isEnabled) "Active" else "Disabled"}", style = MaterialTheme.typography.bodySmall)
+                            val relayLabel = c.relayProvider.takeIf { it.isNotBlank() }
+                                ?: "Local-only (requires catch-all domain or Settings relay for forwarding)"
+                            DetailFieldRow("Forwarding Mode", relayLabel)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Status: ${if (c.isEnabled) "Active" else "Disabled"}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (onToggleAliasActive != null) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            onToggleAliasActive(item, !c.isEnabled)
+                                                .onSuccess { updated ->
+                                                    val next = (updated.content as? ItemContent.Alias)?.isEnabled ?: !c.isEnabled
+                                                    statusMessage = if (next) "Alias forwarding enabled." else "Alias forwarding paused."
+                                                }
+                                                .onFailure { statusMessage = "Toggle failed: ${it.message}" }
+                                        }
+                                    }) {
+                                        Text(if (c.isEnabled) "Pause" else "Activate")
+                                    }
+                                }
+                            }
                         }
                     }
                     CustomFieldsBlock(c.customFields, nowEpochSec, onCopy)
