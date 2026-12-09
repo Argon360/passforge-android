@@ -137,51 +137,32 @@ jobs:
             ${{ steps.package.outputs.sha_path }}
           retention-days: 90
 
-      - name: Publish tagged GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Publish versioned GitHub Release
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v${{ steps.meta.outputs.version_name }}"
+          fi
           NOTES_FILE="${{ runner.temp }}/release-notes.md"
-          gh release create "$TAG" \
-            "${{ steps.package.outputs.apk_path }}" \
-            "${{ steps.package.outputs.sha_path }}" \
-            --title "PassForge ${TAG}" \
-            --notes-file "$NOTES_FILE" \
-            --verify-tag || \
-          gh release upload "$TAG" \
-            "${{ steps.package.outputs.apk_path }}" \
-            "${{ steps.package.outputs.sha_path }}" \
-            --clobber
-
-      - name: Publish / update rolling latest Release on main updates
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          NOTES_FILE="${{ runner.temp }}/release-notes.md"
-          NEW_APK="${{ steps.package.outputs.apk_name }}"
-          NEW_SHA="${{ steps.package.outputs.apk_name }}.sha256"
-          if gh release view latest >/dev/null 2>&1; then
-            OLD_ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
-            for ASSET in $OLD_ASSETS; do
-              if [ "$ASSET" != "$NEW_APK" ] && [ "$ASSET" != "$NEW_SHA" ]; then
-                gh release delete-asset latest "$ASSET" -y || true
-              fi
-            done
-            gh release edit latest \
-              --title "PassForge v${{ steps.meta.outputs.version_name }}" \
-              --notes-file "$NOTES_FILE"
-            gh release upload latest \
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "PassForge ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+            gh release upload "$TAG" \
               "${{ steps.package.outputs.apk_path }}" \
               "${{ steps.package.outputs.sha_path }}" \
               --clobber
           else
-            gh release create latest \
+            gh release create "$TAG" \
               "${{ steps.package.outputs.apk_path }}" \
               "${{ steps.package.outputs.sha_path }}" \
-              --title "PassForge v${{ steps.meta.outputs.version_name }}" \
+              --title "PassForge ${TAG}" \
               --notes-file "$NOTES_FILE" \
-              --target main
+              --target "${GITHUB_SHA}" \
+              --latest
           fi

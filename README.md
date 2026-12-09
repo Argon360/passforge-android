@@ -14,9 +14,10 @@ No accounts, analytics, telemetry, or paywalls. Every feature is unlocked locall
 - **Private Git Sync & Backups:** Encrypted Git sync over HTTPS + PAT (`manifest.json`, `vaults/*.enc.json`, `folders/*.enc.json`, `items/*.enc.json`, `attachments/*/*.enc`), plus CSV and encrypted `.passforge.enc.json` import/export.
 
 ## Download APK
-Signed release APKs and `.sha256` checksums are published on [Releases](https://github.com/Argon360/passforge-android/releases) on every code update to `main` and every `v*` release tag:
+Signed release APKs and `.sha256` checksums are published as versioned [Releases](https://github.com/Argon360/passforge-android/releases) on every version update to `main` and every `v*` release tag:
 
-- **Latest Release APK:** https://github.com/Argon360/passforge-android/releases/tag/latest
+- **Latest Release APK:** https://github.com/Argon360/passforge-android/releases/latest
+- **All Releases:** https://github.com/Argon360/passforge-android/releases
 - **CI Build Artifacts:** https://github.com/Argon360/passforge-android/actions
 - **Release Notes:** See [CHANGELOG.md](CHANGELOG.md)
 - **Usage Guide:** See [USER_MANUAL.md](USER_MANUAL.md)
