@@ -164,6 +164,10 @@ class MainActivity : FragmentActivity() {
                 var isPushingGit by remember { mutableStateOf(false) }
                 var hideDockForModal by remember { mutableStateOf(false) }
 
+                LaunchedEffect(currentTab, route) {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                }
+
                 val showMainDock = authState is VaultAuthState.Unlocked && route is AppRoute.MainTabs && !hideDockForModal
                 val dockDestinations = remember {
                     listOf(
@@ -179,9 +183,12 @@ class MainActivity : FragmentActivity() {
                     overlay = {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .statusBarsPadding()
-                                .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                                .align(Alignment.BottomCenter)
+                                .padding(
+                                    bottom = if (showMainDock) 96.dp else 20.dp,
+                                    start = 16.dp,
+                                    end = 16.dp
+                                )
                         ) {
                             SnackbarHost(snackbarHostState)
                         }
@@ -284,6 +291,9 @@ class MainActivity : FragmentActivity() {
                                                 repo = app.repository,
                                                 onShowMessage = { msg ->
                                                     scope.launch { showFeedback(msg) }
+                                                },
+                                                onDismissMessage = {
+                                                    snackbarHostState.currentSnackbarData?.dismiss()
                                                 }
                                             )
                                         }

@@ -2,6 +2,12 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.7] - 2026-12-10
+
+### Changed
+- **Native Grouped Settings Navigation:** Redesigned Settings into clean grouped preference rows (`Security & App Lock`, `Autofill & Clipboard`, `Private Git Encrypted Sync`, `Import & Export Backups`, `Appearance & Themes`, `Email Alias Relay`) with dedicated drill-down sub-pages, system back navigation, segmented controls, and a live Appearance preview card.
+- **Subtle Visual Restraint:** Toned down card rim strokes and drop shadows so Liquid Glass, Android 18, and Clean styles stay balanced across screens.
+
 ## [1.0.6] - 2026-12-10
 
 ### Added

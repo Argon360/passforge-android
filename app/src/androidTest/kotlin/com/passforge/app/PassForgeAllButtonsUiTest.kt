@@ -177,17 +177,22 @@ class PassForgeAllButtonsUiTest {
             composeRule.onNodeWithText("Clear").performClick()
         }
 
-        // --- 4. Settings: switches, dialogs, Theme Studio & REAL Import/Export buttons ---
+        // --- 4. Settings: grouped Hub + sub-screens, switches, dialogs, Theme Studio & REAL Import/Export ---
         composeRule.onNodeWithText("Settings").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Private Git Encrypted Sync").fetchSemanticsNodes().isNotEmpty()
         }
+        saveShot("screen_settings_glass_dark")
 
+        // 4a. Private Git Encrypted Sync sub-page
+        composeRule.onNodeWithText("Private Git Encrypted Sync").performClick()
         composeRule.onNodeWithText("Save Config").performScrollTo().performClick()
         composeRule.onNodeWithText("Auto-sync on vault changes & unlock").performScrollTo().performClick()
         composeRule.onNodeWithText("Auto-sync on vault changes & unlock").performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
 
-        // Inline dialog validation tests
+        // 4b. Security & App Lock sub-page + inline validation
+        composeRule.onNodeWithText("Security & App Lock").performClick()
         composeRule.onNodeWithText("Set PIN").performScrollTo().performClick()
         composeRule.onNodeWithText("Cancel").performClick()
 
@@ -198,17 +203,27 @@ class PassForgeAllButtonsUiTest {
 
         composeRule.onNodeWithText("Set Extra Password").performScrollTo().performClick()
         composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("5 min").performScrollTo().performClick()
+        composeRule.onNodeWithText("1 min").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
 
+        // 4c. Autofill & Clipboard sub-page
+        composeRule.onNodeWithText("Autofill & Clipboard").performClick()
         composeRule.onNodeWithText("Autosave prompt on login").performScrollTo().performClick()
         composeRule.onNodeWithText("Autosave prompt on login").performClick()
-        composeRule.onNodeWithText("5 min").performScrollTo().performClick()
-        composeRule.onAllNodesWithText("1 min")[0].performScrollTo().performClick()
         composeRule.onNodeWithText("3 min").performScrollTo().performClick()
-        composeRule.onAllNodesWithText("1 min")[1].performScrollTo().performClick()
+        composeRule.onNodeWithText("1 min").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
 
+        // 4d. Email Alias Relay sub-page
+        composeRule.onNodeWithText("Email Alias Relay").performClick()
         composeRule.onNodeWithText("Cloudflare Email Routing").performScrollTo().performClick()
         composeRule.onNodeWithText("Local Catch-All / Placeholder").performScrollTo().performClick()
         composeRule.onNodeWithText("Save Local-Only Mode").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        // 4e. Import & Export Backups sub-page: REAL document picker + Export + Paste Import
+        composeRule.onNodeWithText("Import & Export Backups").performClick()
 
         // REAL Import Passwords / Vault button via Document Picker intent stubbing + Export + Paste Import
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -260,10 +275,10 @@ class PassForgeAllButtonsUiTest {
 
             composeRule.onNodeWithText("Export Enc").performScrollTo().performClick()
             composeRule.onNodeWithText("Backup encryption password (4+ chars)").performTextInput("12")
-            composeRule.onNodeWithText("Export").performClick()
+            composeRule.onAllNodesWithText("Export").onLast().performClick()
             composeRule.onNodeWithText("Backup password must be at least 4 characters.").assertIsDisplayed()
             composeRule.onNodeWithText("Backup encryption password (4+ chars)").performTextInput("34")
-            composeRule.onNodeWithText("Export").performClick()
+            composeRule.onAllNodesWithText("Export").onLast().performClick()
             composeRule.waitUntil(timeoutMillis = 15_000) {
                 composeRule.onAllNodesWithText("Encrypted (.passforge.enc.json)", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
@@ -281,10 +296,12 @@ class PassForgeAllButtonsUiTest {
         )
         composeRule.onNodeWithText("Import Text").performClick()
         composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText("Paste Backup or Text Import").fetchSemanticsNodes().isEmpty()
+            composeRule.onAllNodesWithText("Paste CSV / JSON / Backup").fetchSemanticsNodes().isEmpty()
         }
+        composeRule.onNodeWithContentDescription("Back").performClick()
 
-        // Theme Studio: cycle all UI Styles, Palettes (including Material Hue 3), and Light/Dark modes
+        // 4f. Appearance & Themes sub-page: cycle all UI Styles, Palettes (including Material Hue 3), and Brightness
+        composeRule.onNodeWithText("Appearance & Themes").performClick()
         listOf(
             "ui_style_Android18",
             "ui_style_Minimal",
@@ -300,7 +317,7 @@ class PassForgeAllButtonsUiTest {
         ).forEach { tag ->
             composeRule.onNodeWithTag(tag).performScrollTo().performClick()
         }
-        saveShot("screen_settings_glass_dark")
+        saveShot("screen_settings_appearance")
 
         composeRule.onNodeWithTag("ui_style_Android18").performScrollTo().performClick()
         composeRule.onNodeWithTag("theme_palette_MaterialHue3").performScrollTo().performClick()
@@ -317,6 +334,7 @@ class PassForgeAllButtonsUiTest {
 
         // Switch to Light Liquid Glass for screenshot then restore Dark Liquid Glass AuroraViolet
         composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Appearance & Themes").performClick()
         composeRule.onNodeWithTag("ui_style_LiquidGlass").performScrollTo().performClick()
         composeRule.onNodeWithTag("theme_palette_AuroraViolet").performScrollTo().performClick()
         composeRule.onNodeWithTag("theme_mode_Light").performScrollTo().performClick()
@@ -325,6 +343,7 @@ class PassForgeAllButtonsUiTest {
         saveShot("screen_vaults_glass_light")
 
         composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Appearance & Themes").performClick()
         composeRule.onNodeWithTag("theme_mode_Dark").performScrollTo().performClick()
         runBlocking { pfApp.preferences.setAllowScreenshots(false) }
     }

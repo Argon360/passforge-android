@@ -246,17 +246,17 @@ fun GlassCard(
             UiStyle.LiquidGlass -> if (isDark) {
                 Brush.linearGradient(
                     colors = listOf(
-                        (accentColor ?: Color.White).copy(alpha = if (accentColor != null) 0.14f else 0.09f),
-                        surfaceHigh.copy(alpha = 0.78f),
-                        surfaceLow.copy(alpha = 0.88f)
+                        (accentColor ?: Color.White).copy(alpha = if (accentColor != null) 0.08f else 0.06f),
+                        surfaceHigh.copy(alpha = 0.80f),
+                        surfaceLow.copy(alpha = 0.90f)
                     )
                 )
             } else {
                 Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.90f),
-                        (accentColor ?: surfaceHigh).copy(alpha = if (accentColor != null) 0.14f else 0.72f),
-                        Color.White.copy(alpha = 0.82f)
+                        Color.White.copy(alpha = 0.92f),
+                        (accentColor ?: surfaceHigh).copy(alpha = if (accentColor != null) 0.08f else 0.72f),
+                        Color.White.copy(alpha = 0.86f)
                     )
                 )
             }
@@ -264,7 +264,7 @@ fun GlassCard(
                 Brush.verticalGradient(
                     colors = listOf(
                         surfaceHigh,
-                        surfaceLow.copy(alpha = 0.96f)
+                        surfaceLow
                     )
                 )
             }
@@ -272,30 +272,29 @@ fun GlassCard(
         }
     }
 
-    val rimBrush = remember(isDark, uiStyle, accentColor, primary, secondary, outlineVar) {
+    val rimBrush = remember(isDark, uiStyle, accentColor, primary, outlineVar) {
         when (uiStyle) {
             UiStyle.LiquidGlass -> if (isDark) {
                 Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.34f),
-                        (accentColor ?: primary).copy(alpha = 0.28f),
-                        secondary.copy(alpha = 0.14f),
-                        Color.White.copy(alpha = 0.08f)
+                        Color.White.copy(alpha = 0.20f),
+                        outlineVar.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.06f)
                     )
                 )
             } else {
                 Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.96f),
-                        (accentColor ?: primary).copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.50f)
+                        Color.White.copy(alpha = 0.88f),
+                        outlineVar.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.45f)
                     )
                 )
             }
             UiStyle.Android18 -> Brush.linearGradient(
                 listOf(
-                    (accentColor ?: primary).copy(alpha = if (isDark) 0.26f else 0.18f),
-                    outlineVar
+                    outlineVar.copy(alpha = 0.75f),
+                    outlineVar.copy(alpha = 0.45f)
                 )
             )
             UiStyle.Minimal -> Brush.linearGradient(
@@ -312,7 +311,7 @@ fun GlassCard(
             backgroundColor = surfaceLow,
             tint = HazeTint(surfaceHigh.copy(alpha = if (isDark) 0.45f else 0.65f)),
             blurRadius = 20.dp,
-            noiseFactor = 0.04f,
+            noiseFactor = 0.03f,
             fallbackTint = if (uiStyle == UiStyle.LiquidGlass) {
                 HazeTint(surfaceHigh.copy(alpha = if (isDark) 0.85f else 0.90f))
             } else {
@@ -322,8 +321,8 @@ fun GlassCard(
     }
 
     val elevation = when (uiStyle) {
-        UiStyle.LiquidGlass -> if (isDark) 10.dp else 6.dp
-        UiStyle.Android18 -> if (isDark) 6.dp else 4.dp
+        UiStyle.LiquidGlass -> if (isDark) 4.dp else 3.dp
+        UiStyle.Android18 -> if (isDark) 2.dp else 1.dp
         UiStyle.Minimal -> 0.dp
     }
 

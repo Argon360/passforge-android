@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,14 +92,19 @@ class PassForgeTransferAndSyncTest {
             nodes[0].performClick()
         }
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Settings & Git Sync").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Private Git Encrypted Sync").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Verify new production settings controls & dialogs
+        // Verify Git Sync, Email Relay, and Import/Export sub-pages & dialogs
+        composeRule.onNodeWithText("Private Git Encrypted Sync").performClick()
         composeRule.onNodeWithText("Auto-sync on vault changes & unlock").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Email Alias Relay & Forwarding").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
 
-        // Scroll to Import/Export controls and verify all buttons + Encrypted export dialog open cleanly
+        composeRule.onNodeWithText("Email Alias Relay").performClick()
+        composeRule.onNodeWithText("Forwarding Provider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        composeRule.onNodeWithText("Import & Export Backups").performClick()
         composeRule.onNodeWithText("Import Passwords / Vault").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export Enc").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {

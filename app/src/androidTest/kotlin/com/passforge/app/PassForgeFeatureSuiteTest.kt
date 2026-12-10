@@ -256,6 +256,7 @@ class PassForgeFeatureSuiteTest {
 
         // Settings: Set PIN & Lock/Unlock with PIN
         composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Security & App Lock").performClick()
         composeRule.onNodeWithText("Change Master Password").performScrollTo()
         composeRule.onNodeWithText("Set PIN").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {

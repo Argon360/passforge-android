@@ -3,15 +3,15 @@ package com.passforge.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,25 +24,42 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.Pin
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +68,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.AppPreferences
@@ -66,15 +86,12 @@ import com.passforge.app.data.UiStyle
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.data.VaultRepository
 import com.passforge.app.security.KeystoreHelper
-import com.passforge.app.ui.theme.CyanAurora
 import com.passforge.app.ui.theme.DangerRed
 import com.passforge.app.ui.theme.GlassBanner
 import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.GlassIconOrb
 import com.passforge.app.ui.theme.LocalBottomDockPadding
-import com.passforge.app.ui.theme.ProtonViolet
 import com.passforge.app.ui.theme.SuccessGreen
-import com.passforge.app.ui.theme.WarningAmber
-import com.passforge.app.ui.theme.glassChipColors
 import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.app.ui.theme.palettePreviewColor
@@ -82,35 +99,57 @@ import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportExportEngine
 import com.passforge.core.transfer.ImportFormat
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class SettingsSection(val title: String) {
+    Hub("Settings"),
+    Security("Security & App Lock"),
+    Autofill("Autofill & Clipboard"),
+    GitSync("Private Git Encrypted Sync"),
+    ImportExport("Import & Export Backups"),
+    Appearance("Appearance & Themes"),
+    AliasRelay("Email Alias Relay")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: PassForgeSettings,
     unlocked: VaultAuthState.Unlocked,
     prefs: AppPreferences,
     repo: VaultRepository,
-    onShowMessage: (String) -> Unit = {}
+    onShowMessage: (String) -> Unit = {},
+    onDismissMessage: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    var sectionName by rememberSaveable { mutableStateOf(SettingsSection.Hub.name) }
+    val currentSection = remember(sectionName) {
+        runCatching { SettingsSection.valueOf(sectionName) }.getOrDefault(SettingsSection.Hub)
+    }
+
+    LaunchedEffect(sectionName) {
+        onDismissMessage()
+    }
+
+    BackHandler(enabled = currentSection != SettingsSection.Hub) {
+        sectionName = SettingsSection.Hub.name
+    }
 
     var gitUrl by remember(settings.gitRemoteUrl) { mutableStateOf(settings.gitRemoteUrl) }
     var gitBranch by remember(settings.gitBranch) { mutableStateOf(settings.gitBranch) }
     var gitUser by remember(settings.gitUsername) { mutableStateOf(settings.gitUsername) }
     var gitToken by remember { mutableStateOf("") }
     var syncing by remember { mutableStateOf(false) }
-    var statusBanner by rememberSaveable { mutableStateOf<String?>(null) }
+
     var transferStatus by rememberSaveable { mutableStateOf<String?>(null) }
     var transferIsError by rememberSaveable { mutableStateOf(false) }
 
     fun publishStatus(message: String, isTransfer: Boolean = false, isError: Boolean = false) {
-        statusBanner = message
         if (isTransfer) {
             transferStatus = message
             transferIsError = isError
@@ -133,7 +172,7 @@ fun SettingsScreen(
     var showPasteImportDialog by rememberSaveable { mutableStateOf(false) }
     var pendingImportUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExportFormatName by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingExportPassword by remember { mutableStateOf<String?>(null) }
+    var pendingExportPassword by rememberSaveable { mutableStateOf<String?>(null) }
     var transferBusy by remember { mutableStateOf(false) }
 
     val primaryVaultId = unlocked.vaults.firstOrNull { it.isPrimary }?.id ?: unlocked.vaults.firstOrNull()?.id.orEmpty()
@@ -207,13 +246,25 @@ fun SettingsScreen(
     }
 
     val bottomDockPadding = LocalBottomDockPadding.current
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.6"
+        }.getOrDefault("1.0.6")
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
-                title = { Text("Settings & Git Sync", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    if (currentSection != SettingsSection.Hub) {
+                        IconButton(onClick = { sectionName = SettingsSection.Hub.name }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                },
+                title = { Text(currentSection.title, fontWeight = FontWeight.SemiBold) },
                 colors = glassTopAppBarColors()
             )
         }
@@ -222,422 +273,420 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = pad.calculateTopPadding(), bottom = bottomDockPadding)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            statusBanner?.let {
-                GlassBanner(it)
-            }
-
-            // 1. Private Encrypted Git Sync
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Private Git Encrypted Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Only AES-256-GCM encrypted envelopes & chunks are committed/pushed. No plaintext ever leaves your device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = gitUrl,
-                        onValueChange = { gitUrl = it },
-                        label = { Text("Private Git HTTPS URL") },
-                        placeholder = { Text("https://github.com/you/private-vault.git") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = glassTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = gitBranch, onValueChange = { gitBranch = it }, label = { Text("Branch") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = gitUser, onValueChange = { gitUser = it }, label = { Text("Username") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.weight(1f))
+            when (currentSection) {
+                SettingsSection.Hub -> {
+                    SettingsSectionHeader("Security")
+                    SettingsGroupCard {
+                        SettingsNavRow(
+                            icon = Icons.Default.Lock,
+                            title = "Security & App Lock",
+                            subtitle = "${settings.appLockMode.name} • Auto-lock ${formatTimeoutLabel(settings.autoLockSeconds)}",
+                            onClick = { sectionName = SettingsSection.Security.name }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            icon = Icons.Default.Key,
+                            title = "Autofill & Clipboard",
+                            subtitle = "${if (settings.autosavePromptEnabled) "Autosave on" else "Autosave off"} • Clipboard ${formatTimeoutLabel(settings.clipboardClearSeconds)}",
+                            onClick = { sectionName = SettingsSection.Autofill.name }
+                        )
                     }
-                    OutlinedTextField(
-                        value = gitToken,
-                        onValueChange = { gitToken = it },
-                        label = { Text(if (settings.hasGitToken) "Personal Access Token (saved — enter to replace)" else "Personal Access Token (PAT)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = glassTextFieldColors(),
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
-                                    gitToken = ""
-                                    publishStatus("Git sync settings saved (PAT sealed in Android Keystore).")
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Save Config") }
 
-                        Button(
-                            enabled = !syncing,
-                            onClick = {
-                                syncing = true
-                                scope.launch {
-                                    prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
-                                    gitToken = ""
-                                    val res = repo.syncWithGit()
-                                    syncing = false
-                                    res.fold(
-                                        onSuccess = { publishStatus(it) },
-                                        onFailure = { publishStatus("Sync failed: ${it.message}") }
-                                    )
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (syncing) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            else {
-                                Icon(Icons.Default.CloudUpload, null, modifier = Modifier.padding(end = 6.dp))
-                                Text("Push to Repo")
-                            }
+                    SettingsSectionHeader("Sync & Backups")
+                    SettingsGroupCard {
+                        val gitSubtitle = if (settings.gitRemoteUrl.isBlank()) {
+                            "Not configured"
+                        } else {
+                            "${settings.gitBranch} • ${if (settings.autoSyncEnabled) "Auto-sync on" else "Manual sync"}"
                         }
+                        SettingsNavRow(
+                            icon = Icons.Default.CloudUpload,
+                            title = "Private Git Encrypted Sync",
+                            subtitle = gitSubtitle,
+                            onClick = { sectionName = SettingsSection.GitSync.name }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            icon = Icons.Default.Download,
+                            title = "Import & Export Backups",
+                            subtitle = "PassForge, Proton Pass, Bitwarden, 1Password, CSV, JSON",
+                            onClick = { sectionName = SettingsSection.ImportExport.name }
+                        )
                     }
-                    val lastTime = if (settings.lastGitSyncAt > 0L) DateFormat.getDateTimeInstance().format(Date(settings.lastGitSyncAt)) else "Never"
-                    Text("Last sync: $lastTime • ${settings.lastGitSyncStatus}", style = MaterialTheme.typography.labelSmall)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+
+                    SettingsSectionHeader("Preferences")
+                    SettingsGroupCard {
+                        SettingsNavRow(
+                            icon = Icons.Default.Palette,
+                            title = "Appearance & Themes",
+                            subtitle = "${settings.uiStyle.label} • ${settings.themePalette.label} • ${settings.themeMode.name}",
+                            onClick = { sectionName = SettingsSection.Appearance.name }
+                        )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            icon = Icons.Default.AlternateEmail,
+                            title = "Email Alias Relay",
+                            subtitle = "${settings.aliasRelayProvider.label} • ${settings.aliasDefaultDomain}",
+                            onClick = { sectionName = SettingsSection.AliasRelay.name }
+                        )
+                    }
+
+                    val activeItemCount = unlocked.items.count { !it.isTrashed }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Auto-sync on vault changes & unlock")
-                            Text(
-                                "Debounced background push/merge when configured",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.autoSyncEnabled,
-                            onCheckedChange = { scope.launch { prefs.setAutoSyncEnabled(it) } }
+                        Text(
+                            "PassForge v$versionName",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "$activeItemCount item(s) • ${unlocked.vaults.size} vault(s) • Argon2id + AES-256-GCM",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-            }
 
-            // 2. App Lock & Security
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("App Lock & Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val bioSupported = remember { KeystoreHelper.isBiometricAvailable(context) }
-                        AppLockMode.entries.forEach { mode ->
+                SettingsSection.Security -> {
+                    val bioSupported = remember { KeystoreHelper.isBiometricAvailable(context) }
+
+                    SettingsSectionHeader("Unlock Method")
+                    SettingsGroupCard {
+                        AppLockMode.entries.forEachIndexed { idx, mode ->
                             val enabled = when (mode) {
                                 AppLockMode.Biometric -> bioSupported
                                 AppLockMode.PinCode -> settings.hasPinConfigured
                                 else -> true
                             }
-                            FilterChip(
-                                selected = settings.appLockMode == mode,
-                                enabled = enabled,
-                                colors = glassChipColors(),
-                                onClick = { scope.launch { prefs.setLockMode(mode) } },
-                                label = { Text(mode.name) }
-                            )
+                            if (idx > 0) SettingsInsetDivider(startInset = 16.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = enabled) {
+                                        scope.launch { prefs.setLockMode(mode) }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = when (mode) {
+                                            AppLockMode.None -> "None"
+                                            AppLockMode.MasterPassword -> "Master Password"
+                                            AppLockMode.PinCode -> "PIN Code"
+                                            AppLockMode.Biometric -> "Biometric"
+                                        },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    )
+                                    if (!enabled) {
+                                        Text(
+                                            text = if (mode == AppLockMode.PinCode) "Configure a PIN below first" else "Biometric hardware unavailable",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                                RadioButton(
+                                    selected = settings.appLockMode == mode,
+                                    enabled = enabled,
+                                    onClick = { scope.launch { prefs.setLockMode(mode) } }
+                                )
+                            }
                         }
                     }
 
-                    Text("Auto-lock timeout", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0 to "Immediate", 60 to "1 min", 300 to "5 min", 3600 to "1 hr").forEach { (sec, label) ->
-                            FilterChip(
+                    SettingsSectionHeader("Auto-Lock Timeout")
+                    val timeoutOptions = listOf(0 to "Immediate", 60 to "1 min", 300 to "5 min", 3600 to "1 hr")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        timeoutOptions.forEachIndexed { index, (sec, label) ->
+                            SegmentedButton(
                                 selected = settings.autoLockSeconds == sec,
-                                colors = glassChipColors(),
                                 onClick = { scope.launch { prefs.setAutoLockSeconds(sec) } },
-                                label = { Text(label) }
-                            )
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = timeoutOptions.size),
+                                icon = {}
+                            ) {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showPinDialog = true }, modifier = Modifier.weight(1f)) {
-                            Text(if (settings.hasPinConfigured) "Change PIN" else "Set PIN")
-                        }
-                        OutlinedButton(onClick = { showExtraPwDialog = true }, modifier = Modifier.weight(1f)) {
-                            Text(if (settings.hasExtraPassword) "Extra Password On" else "Set Extra Password")
-                        }
-                    }
-                    OutlinedButton(onClick = { showChangeMasterDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Lock, null, modifier = Modifier.padding(end = 6.dp))
-                        Text("Change Master Password")
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Allow Screenshots & Recents Preview")
-                            Text("Off = FLAG_SECURE blocks screen capture", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
+                    SettingsSectionHeader("Credentials & Screen Privacy")
+                    SettingsGroupCard {
+                        SettingsActionRow(
+                            icon = Icons.Default.Pin,
+                            title = if (settings.hasPinConfigured) "Change PIN" else "Set PIN",
+                            subtitle = if (settings.hasPinConfigured) "App PIN configured" else "Unlock quickly with a numeric PIN",
+                            onClick = { showPinDialog = true }
+                        )
+                        SettingsInsetDivider()
+                        SettingsActionRow(
+                            icon = Icons.Default.Shield,
+                            title = if (settings.hasExtraPassword) "Extra Password On" else "Set Extra Password",
+                            subtitle = "Secondary password required alongside biometrics or PIN",
+                            onClick = { showExtraPwDialog = true }
+                        )
+                        SettingsInsetDivider()
+                        SettingsActionRow(
+                            icon = Icons.Default.Password,
+                            title = "Change Master Password",
+                            subtitle = "Re-wrap vault root key with a new master password",
+                            onClick = { showChangeMasterDialog = true }
+                        )
+                        SettingsInsetDivider()
+                        SettingsSwitchRow(
+                            title = "Allow Screenshots & Recents Preview",
+                            subtitle = "Off = FLAG_SECURE blocks screen capture",
                             checked = settings.allowScreenshots,
                             onCheckedChange = { scope.launch { prefs.setAllowScreenshots(it) } }
                         )
                     }
                 }
-            }
 
-            // 3. Autofill, Passkeys & Clipboard
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = SuccessGreen) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Autofill, Passkeys & Clipboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    OutlinedButton(
-                        onClick = {
-                            repo.suppressNextAutoLock()
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    }
-                                )
-                            }.onFailure { statusBanner = "Open Android Settings > Passwords & Autofill to select PassForge." }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Set PassForge as Android Autofill Service") }
-
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        OutlinedButton(
+                SettingsSection.Autofill -> {
+                    SettingsSectionHeader("System Services")
+                    SettingsGroupCard {
+                        SettingsActionRow(
+                            icon = Icons.Default.Key,
+                            title = "Set PassForge as Android Autofill Service",
+                            subtitle = "Fill usernames, passwords, and 2FA across apps & browsers",
                             onClick = {
                                 repo.suppressNextAutoLock()
                                 runCatching {
                                     context.startActivity(
-                                        Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply {
+                                        Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
                                             data = Uri.parse("package:${context.packageName}")
                                         }
                                     )
                                 }.onFailure {
-                                    statusBanner = "Open Android Settings > Passwords, passkeys & accounts to enable PassForge."
+                                    publishStatus("Open Android Settings > Passwords & Autofill to select PassForge.")
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Enable PassForge for Passkeys & Passwords") }
+                            }
+                        )
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            SettingsInsetDivider()
+                            SettingsActionRow(
+                                icon = Icons.Default.Security,
+                                title = "Enable PassForge for Passkeys & Passwords",
+                                subtitle = "Android 14+ Credential Manager provider",
+                                onClick = {
+                                    repo.suppressNextAutoLock()
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                        )
+                                    }.onFailure {
+                                        publishStatus("Open Android Settings > Passwords, passkeys & accounts to enable PassForge.")
+                                    }
+                                }
+                            )
+                        }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Autosave prompt on login")
-                        Switch(checked = settings.autosavePromptEnabled, onCheckedChange = { scope.launch { prefs.setAutosavePromptEnabled(it) } })
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Auto-copy 2FA code on autofill")
-                        Switch(checked = settings.copyTotpOnAutofill, onCheckedChange = { scope.launch { prefs.setCopyTotpOnAutofill(it) } })
+                    SettingsSectionHeader("Behavior")
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            title = "Autosave prompt on login",
+                            subtitle = "Offer to save new credentials after signing in",
+                            checked = settings.autosavePromptEnabled,
+                            onCheckedChange = { scope.launch { prefs.setAutosavePromptEnabled(it) } }
+                        )
+                        SettingsInsetDivider(startInset = 16.dp)
+                        SettingsSwitchRow(
+                            title = "Auto-copy 2FA code on autofill",
+                            subtitle = "Place current TOTP code on clipboard automatically",
+                            checked = settings.copyTotpOnAutofill,
+                            onCheckedChange = { scope.launch { prefs.setCopyTotpOnAutofill(it) } }
+                        )
                     }
 
-                    Text("Clear clipboard automatically", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0 to "Never", 60 to "1 min", 180 to "3 min").forEach { (sec, label) ->
-                            FilterChip(
+                    SettingsSectionHeader("Clear Clipboard Automatically")
+                    val clipOptions = listOf(0 to "Never", 60 to "1 min", 180 to "3 min")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        clipOptions.forEachIndexed { index, (sec, label) ->
+                            SegmentedButton(
                                 selected = settings.clipboardClearSeconds == sec,
-                                colors = glassChipColors(),
                                 onClick = { scope.launch { prefs.setClipboardClearSeconds(sec) } },
-                                label = { Text(label) }
-                            )
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = clipOptions.size),
+                                icon = {}
+                            ) {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
-            }
 
-            // 4. Email Alias Forwarding Relay
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = WarningAmber) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Email Alias Relay & Forwarding", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (relayProvider == AliasRelayProvider.LocalOnly) {
-                            "Local-only mode creates placeholder addresses that do not forward email unless using your own catch-all domain. Select SimpleLogin, addy.io, or Cloudflare for real forwarding."
-                        } else {
-                            "Provision and pause/resume real forwarding aliases via ${relayProvider.label}. API token is sealed in Android Keystore."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AliasRelayProvider.entries.forEach { provider ->
-                            FilterChip(
-                                selected = relayProvider == provider,
-                                colors = glassChipColors(),
-                                onClick = { relayProvider = provider },
-                                label = { Text(provider.label) }
-                            )
-                        }
-                    }
-                    if (relayProvider != AliasRelayProvider.LocalOnly) {
-                        OutlinedTextField(
-                            value = relayToken,
-                            onValueChange = { relayToken = it },
-                            label = {
-                                Text(if (settings.hasAliasRelayToken) "Relay API Key / Token (saved — enter to replace)" else "Relay API Key / Token")
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = glassTextFieldColors(),
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = relayBaseUrl,
-                            onValueChange = { relayBaseUrl = it },
-                            label = { Text("Server URL (optional override)") },
-                            placeholder = { Text(relayProvider.defaultBaseUrl) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = glassTextFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (relayProvider == AliasRelayProvider.AddyIo || relayProvider == AliasRelayProvider.Cloudflare) {
+                SettingsSection.GitSync -> {
+                    SettingsSectionHeader("Repository")
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
-                                value = relayZoneOrDomain,
-                                onValueChange = { relayZoneOrDomain = it },
-                                label = {
-                                    Text(
-                                        if (relayProvider == AliasRelayProvider.Cloudflare) "Cloudflare Zone ID (or ZoneID|domain.com)"
-                                        else "addy.io Alias Domain (e.g. you.anonaddy.com)"
-                                    )
-                                },
+                                value = gitUrl,
+                                onValueChange = { gitUrl = it },
+                                label = { Text("Private Git HTTPS URL") },
+                                placeholder = { Text("https://github.com/you/private-vault.git") },
                                 singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 colors = glassTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
-                        }
-                        if (relayProvider == AliasRelayProvider.Cloudflare) {
-                            OutlinedTextField(
-                                value = relayForwardTo,
-                                onValueChange = { relayForwardTo = it },
-                                label = { Text("Forward To Inbox Email") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
-                                colors = glassTextFieldColors(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        prefs.saveAliasRelayConfig(
-                                            relayProvider,
-                                            relayBaseUrl,
-                                            relayZoneOrDomain,
-                                            relayForwardTo,
-                                            relayToken.takeIf { it.isNotBlank() }
-                                        )
-                                        relayToken = ""
-                                        statusBanner = "Email relay settings saved."
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Save Relay") }
-
-                            Button(
-                                enabled = !testingRelay,
-                                onClick = {
-                                    testingRelay = true
-                                    scope.launch {
-                                        prefs.saveAliasRelayConfig(
-                                            relayProvider,
-                                            relayBaseUrl,
-                                            relayZoneOrDomain,
-                                            relayForwardTo,
-                                            relayToken.takeIf { it.isNotBlank() }
-                                        )
-                                        relayToken = ""
-                                        val res = repo.testAliasRelay()
-                                        testingRelay = false
-                                        statusBanner = res.fold(
-                                            onSuccess = { it },
-                                            onFailure = { "Relay test failed: ${it.message}" }
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (testingRelay) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                else Text("Test Relay")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = gitBranch,
+                                    onValueChange = { gitBranch = it },
+                                    label = { Text("Branch") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = glassTextFieldColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = gitUser,
+                                    onValueChange = { gitUser = it },
+                                    label = { Text("Username") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = glassTextFieldColors(),
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    prefs.saveAliasRelayConfig(AliasRelayProvider.LocalOnly, "", "", "", "")
-                                    statusBanner = "Email alias set to local-only mode."
+                            OutlinedTextField(
+                                value = gitToken,
+                                onValueChange = { gitToken = it },
+                                label = { Text(if (settings.hasGitToken) "Personal Access Token (saved — enter to replace)" else "Personal Access Token (PAT)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = glassTextFieldColors(),
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
+                                            gitToken = ""
+                                            publishStatus("Git sync settings saved (PAT sealed in Android Keystore).")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Save Config") }
+
+                                Button(
+                                    enabled = !syncing,
+                                    onClick = {
+                                        syncing = true
+                                        scope.launch {
+                                            prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
+                                            gitToken = ""
+                                            val res = repo.syncWithGit()
+                                            syncing = false
+                                            res.fold(
+                                                onSuccess = { publishStatus(it) },
+                                                onFailure = { publishStatus("Sync failed: ${it.message}") }
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (syncing) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Default.CloudUpload, null, modifier = Modifier.padding(end = 6.dp))
+                                        Text("Push to Repo")
+                                    }
                                 }
                             }
-                        ) { Text("Save Local-Only Mode") }
+                            val lastTime = if (settings.lastGitSyncAt > 0L) {
+                                DateFormat.getDateTimeInstance().format(Date(settings.lastGitSyncAt))
+                            } else {
+                                "Never"
+                            }
+                            Text(
+                                "Last sync: $lastTime • ${settings.lastGitSyncStatus}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                }
-            }
 
-            // 5. Import & Export
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Import & Export Backups", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    SettingsSectionHeader("Automation")
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            title = "Auto-sync on vault changes & unlock",
+                            subtitle = "Automatically merge & push encrypted envelopes when remote is set",
+                            checked = settings.autoSyncEnabled,
+                            onCheckedChange = { scope.launch { prefs.setAutoSyncEnabled(it) } }
+                        )
+                    }
                     Text(
-                        "Import auto-detects PassForge (.enc.json, .json), Proton Pass (.zip/.json), Bitwarden (.json/.csv), 1Password (.1pux/.1pif/.csv), KeePass (.xml/.csv), Chrome, Firefox, Safari, LastPass, Dashlane, and Keeper.",
+                        "Only AES-256-GCM encrypted envelopes and file chunks leave your device.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    Button(
-                        enabled = !transferBusy,
-                        onClick = {
-                            repo.suppressNextAutoLock()
-                            runCatching { importAnyLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { publishStatus("Could not open file picker: ${it.message}", isTransfer = true, isError = true) }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (transferBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.Download, null, modifier = Modifier.padding(end = 6.dp))
-                            Text("Import Passwords / Vault")
-                        }
+                }
+
+                SettingsSection.ImportExport -> {
+                    SettingsSectionHeader("Import")
+                    SettingsGroupCard {
+                        SettingsActionRow(
+                            icon = Icons.Default.Download,
+                            title = "Import Passwords / Vault",
+                            subtitle = if (transferBusy) "Importing..." else "PassForge, Proton, Bitwarden, 1Password, KeePass, CSV, JSON, XML",
+                            enabled = !transferBusy,
+                            onClick = {
+                                repo.suppressNextAutoLock()
+                                runCatching { importAnyLauncher.launch(arrayOf("*/*")) }
+                                    .onFailure { publishStatus("Could not open file picker: ${it.message}", isTransfer = true, isError = true) }
+                            }
+                        )
+                        SettingsInsetDivider()
+                        SettingsActionRow(
+                            icon = Icons.Default.ContentPaste,
+                            title = "Paste Backup / CSV / JSON Text",
+                            subtitle = "Import directly from pasted CSV, JSON, or XML",
+                            enabled = !transferBusy,
+                            onClick = { showPasteImportDialog = true }
+                        )
                     }
-                    OutlinedButton(
-                        enabled = !transferBusy,
-                        onClick = { showPasteImportDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Paste Backup / CSV / JSON Text")
-                    }
-                    val exportBtnPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+
+                    SettingsSectionHeader("Export")
+                    SettingsGroupCard {
+                        SettingsActionRow(
+                            icon = Icons.Default.Upload,
+                            title = "Export Enc",
+                            subtitle = "Encrypted backup (.passforge.enc.json)",
                             enabled = !transferBusy,
-                            onClick = { showExportEncDialog = true },
-                            contentPadding = exportBtnPadding,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Export Enc", textAlign = TextAlign.Center, maxLines = 2)
-                        }
-                        OutlinedButton(
+                            onClick = { showExportEncDialog = true }
+                        )
+                        SettingsInsetDivider()
+                        SettingsActionRow(
+                            icon = Icons.Default.Upload,
+                            title = "Export JSON",
+                            subtitle = "Unencrypted PassForge JSON archive",
                             enabled = !transferBusy,
-                            onClick = { launchExport(ExportFormat.PassForgeJson) },
-                            contentPadding = exportBtnPadding,
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Export JSON", textAlign = TextAlign.Center, maxLines = 2) }
-                        OutlinedButton(
+                            onClick = { launchExport(ExportFormat.PassForgeJson) }
+                        )
+                        SettingsInsetDivider()
+                        SettingsActionRow(
+                            icon = Icons.Default.Upload,
+                            title = "Export CSV",
+                            subtitle = "Standard logins CSV for browsers & spreadsheets",
                             enabled = !transferBusy,
-                            onClick = { launchExport(ExportFormat.Csv) },
-                            contentPadding = exportBtnPadding,
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Export CSV", textAlign = TextAlign.Center, maxLines = 2) }
+                            onClick = { launchExport(ExportFormat.Csv) }
+                        )
                     }
 
                     transferStatus?.let { msg ->
@@ -646,87 +695,284 @@ fun SettingsScreen(
                             accent = if (transferIsError) DangerRed else SuccessGreen
                         )
                     }
-
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = aliasDomain,
-                            onValueChange = { aliasDomain = it },
-                            label = { Text("Default Alias Domain") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = glassTextFieldColors(),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(onClick = {
-                            scope.launch {
-                                prefs.setAliasDefaultDomain(aliasDomain)
-                                publishStatus("Alias domain saved.")
-                            }
-                        }) { Text("Save") }
-                    }
                 }
-            }
 
-            // 6. Appearance & Theme Studio
-            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = MaterialTheme.colorScheme.primary) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Appearance & Themes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Switch between Android 18 Material Expressive, frosted Liquid Glass, dynamic Material Hue 3, and curated color palettes.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                SettingsSection.Appearance -> {
+                    // Compact live preview reflecting Style + Palette + Brightness
+                    SettingsSectionHeader("Preview")
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            GlassIconOrb(
+                                icon = Icons.Default.Key,
+                                accent = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Sample Login", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${settings.uiStyle.label} • ${settings.themePalette.label}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                settings.themeMode.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
 
-                    Text("UI Style", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        UiStyle.entries.forEach { style ->
-                            FilterChip(
+                    SettingsSectionHeader("UI Style")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        UiStyle.entries.forEachIndexed { index, style ->
+                            SegmentedButton(
                                 selected = settings.uiStyle == style,
                                 onClick = { scope.launch { prefs.setUiStyle(style) } },
-                                colors = glassChipColors(),
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = UiStyle.entries.size),
                                 modifier = Modifier.testTag("ui_style_${style.name}"),
-                                label = { Text(style.label) }
-                            )
+                                icon = {}
+                            ) {
+                                Text(style.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
 
-                    Text("Color Theme", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ThemePalette.entries.forEach { palette ->
-                            FilterChip(
-                                selected = settings.themePalette == palette,
-                                onClick = { scope.launch { prefs.setThemePalette(palette) } },
-                                colors = glassChipColors(),
-                                modifier = Modifier.testTag("theme_palette_${palette.name}"),
-                                leadingIcon = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(palettePreviewColor(palette))
-                                    )
-                                },
-                                label = { Text(palette.label) }
-                            )
-                        }
-                    }
-
-                    Text("Brightness", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(
+                    SettingsSectionHeader("Brightness")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        ThemeMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
                                 selected = settings.themeMode == mode,
                                 onClick = { scope.launch { prefs.setThemeMode(mode) } },
-                                colors = glassChipColors(),
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
                                 modifier = Modifier.testTag("theme_mode_${mode.name}"),
-                                label = { Text(mode.name) }
+                                icon = {}
+                            ) {
+                                Text(mode.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    SettingsSectionHeader("Color Theme")
+                    SettingsGroupCard {
+                        ThemePalette.entries.forEachIndexed { index, palette ->
+                            if (index > 0) SettingsInsetDivider(startInset = 56.dp)
+                            val selected = settings.themePalette == palette
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("theme_palette_${palette.name}")
+                                    .clickable { scope.launch { prefs.setThemePalette(palette) } }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(palettePreviewColor(palette))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(palette.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    if (palette == ThemePalette.MaterialHue3) {
+                                        Text(
+                                            "Adapts dynamically to your system wallpaper (Android 12+)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (selected) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsSection.AliasRelay -> {
+                    SettingsSectionHeader("Default Alias Domain")
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = aliasDomain,
+                                onValueChange = { aliasDomain = it },
+                                label = { Text("Default Alias Domain") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = glassTextFieldColors(),
+                                modifier = Modifier.weight(1f)
                             )
+                            Button(onClick = {
+                                scope.launch {
+                                    prefs.setAliasDefaultDomain(aliasDomain)
+                                    publishStatus("Alias domain saved.")
+                                }
+                            }) { Text("Save") }
+                        }
+                    }
+
+                    SettingsSectionHeader("Forwarding Provider")
+                    SettingsGroupCard {
+                        AliasRelayProvider.entries.forEachIndexed { index, provider ->
+                            if (index > 0) SettingsInsetDivider(startInset = 16.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { relayProvider = provider }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(provider.label, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        text = when (provider) {
+                                            AliasRelayProvider.LocalOnly -> "Placeholder addresses unless using your own catch-all domain"
+                                            else -> provider.defaultBaseUrl
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                RadioButton(
+                                    selected = relayProvider == provider,
+                                    onClick = { relayProvider = provider }
+                                )
+                            }
+                        }
+                    }
+
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (relayProvider != AliasRelayProvider.LocalOnly) {
+                                OutlinedTextField(
+                                    value = relayToken,
+                                    onValueChange = { relayToken = it },
+                                    label = {
+                                        Text(if (settings.hasAliasRelayToken) "Relay API Key / Token (saved — enter to replace)" else "Relay API Key / Token")
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = glassTextFieldColors(),
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = relayBaseUrl,
+                                    onValueChange = { relayBaseUrl = it },
+                                    label = { Text("Server URL (optional override)") },
+                                    placeholder = { Text(relayProvider.defaultBaseUrl) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = glassTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (relayProvider == AliasRelayProvider.AddyIo || relayProvider == AliasRelayProvider.Cloudflare) {
+                                    OutlinedTextField(
+                                        value = relayZoneOrDomain,
+                                        onValueChange = { relayZoneOrDomain = it },
+                                        label = {
+                                            Text(
+                                                if (relayProvider == AliasRelayProvider.Cloudflare) "Cloudflare Zone ID (or ZoneID|domain.com)"
+                                                else "addy.io Alias Domain (e.g. you.anonaddy.com)"
+                                            )
+                                        },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = glassTextFieldColors(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (relayProvider == AliasRelayProvider.Cloudflare) {
+                                    OutlinedTextField(
+                                        value = relayForwardTo,
+                                        onValueChange = { relayForwardTo = it },
+                                        label = { Text("Forward To Inbox Email") },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = glassTextFieldColors(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                prefs.saveAliasRelayConfig(
+                                                    relayProvider,
+                                                    relayBaseUrl,
+                                                    relayZoneOrDomain,
+                                                    relayForwardTo,
+                                                    relayToken.takeIf { it.isNotBlank() }
+                                                )
+                                                relayToken = ""
+                                                publishStatus("Email relay settings saved.")
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Save Relay") }
+
+                                    Button(
+                                        enabled = !testingRelay,
+                                        onClick = {
+                                            testingRelay = true
+                                            scope.launch {
+                                                prefs.saveAliasRelayConfig(
+                                                    relayProvider,
+                                                    relayBaseUrl,
+                                                    relayZoneOrDomain,
+                                                    relayForwardTo,
+                                                    relayToken.takeIf { it.isNotBlank() }
+                                                )
+                                                relayToken = ""
+                                                val res = repo.testAliasRelay()
+                                                testingRelay = false
+                                                res.fold(
+                                                    onSuccess = { publishStatus(it) },
+                                                    onFailure = { publishStatus("Relay test failed: ${it.message}") }
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (testingRelay) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        else Text("Test Relay")
+                                    }
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            prefs.saveAliasRelayConfig(AliasRelayProvider.LocalOnly, "", "", "", "")
+                                            publishStatus("Email alias set to local-only mode.")
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Save Local-Only Mode") }
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
         }
     }
 
@@ -758,7 +1004,7 @@ fun SettingsScreen(
                             prefs.savePin(pin)
                             prefs.setLockMode(AppLockMode.PinCode)
                             showPinDialog = false
-                            statusBanner = "PIN lock enabled."
+                            publishStatus("PIN lock enabled.")
                         }
                     } else {
                         dialogError = "PIN must be at least 4 characters."
@@ -782,14 +1028,20 @@ fun SettingsScreen(
             onDismissRequest = { showExtraPwDialog = false },
             title = { Text("Extra Password") },
             text = {
-                OutlinedTextField(value = extra, onValueChange = { extra = it }, label = { Text("Extra password (blank removes)") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(
+                    value = extra,
+                    onValueChange = { extra = it },
+                    label = { Text("Extra password (blank removes)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
                         prefs.setExtraPassword(extra.takeIf { it.isNotBlank() })
                         showExtraPwDialog = false
-                        statusBanner = if (extra.isBlank()) "Extra password removed." else "Extra password set."
+                        publishStatus(if (extra.isBlank()) "Extra password removed." else "Extra password set.")
                     }
                 }) { Text("Save") }
             },
@@ -823,7 +1075,7 @@ fun SettingsScreen(
                     scope.launch {
                         repo.changeMasterPassword(newPw).onSuccess {
                             showChangeMasterDialog = false
-                            statusBanner = "Master password updated."
+                            publishStatus("Master password updated.")
                         }.onFailure { dialogError = it.message ?: "Failed to update master password." }
                     }
                 }) { Text("Update") }
@@ -878,7 +1130,7 @@ fun SettingsScreen(
                     onValueChange = { pw = it },
                     label = { Text("Backup password") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = glassTextFieldColors(),
                     visualTransformation = PasswordVisualTransformation()
                 )
@@ -917,7 +1169,7 @@ fun SettingsScreen(
                         label = { Text("Paste exported CSV, JSON, or XML") },
                         minLines = 4,
                         maxLines = 8,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = glassTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -926,7 +1178,7 @@ fun SettingsScreen(
                         onValueChange = { backupPw = it; pasteError = null },
                         label = { Text("Password (only for encrypted backups)") },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = glassTextFieldColors(),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -960,8 +1212,8 @@ fun SettingsScreen(
                             parsed.fold(
                                 onSuccess = { res ->
                                     val encJson = ImportExportEngine.exportJson(res.bundle)
-                                    val tempUri = android.net.Uri.fromFile(
-                                        java.io.File(context.cacheDir, "paste_import.json").apply { writeText(encJson) }
+                                    val tempUri = Uri.fromFile(
+                                        File(context.cacheDir, "paste_import.json").apply { writeText(encJson) }
                                     )
                                     repo.importFromUri(tempUri, primaryVaultId)
                                         .onSuccess {
@@ -982,4 +1234,170 @@ fun SettingsScreen(
             dismissButton = { TextButton(onClick = { showPasteImportDialog = false }) { Text("Cancel") } }
         )
     }
+}
+
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+private fun SettingsGroupCard(content: @Composable ColumnScope.() -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+private fun SettingsInsetDivider(startInset: androidx.compose.ui.unit.Dp = 64.dp) {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = startInset, end = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    )
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            )
+            subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+private fun formatTimeoutLabel(seconds: Int): String = when (seconds) {
+    0 -> "Off"
+    60 -> "1 min"
+    180 -> "3 min"
+    300 -> "5 min"
+    3600 -> "1 hr"
+    else -> "${seconds}s"
 }
