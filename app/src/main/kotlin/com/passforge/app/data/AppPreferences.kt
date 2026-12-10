@@ -34,6 +34,21 @@ enum class ThemeMode {
     Light
 }
 
+enum class UiStyle(val label: String) {
+    LiquidGlass("Liquid Glass"),
+    Android18("Android 18"),
+    Minimal("Clean")
+}
+
+enum class ThemePalette(val label: String) {
+    AuroraViolet("Aurora Violet"),
+    MaterialHue3("Material Hue 3"),
+    CobaltIce("Cobalt Ice"),
+    EmeraldJade("Emerald Jade"),
+    CrimsonEmber("Crimson Ember"),
+    MonochromeSlate("Obsidian Slate")
+}
+
 data class PassForgeSettings(
     val appLockMode: AppLockMode = AppLockMode.MasterPassword,
     val autoLockSeconds: Int = 60,
@@ -44,6 +59,8 @@ data class PassForgeSettings(
     val autosavePromptEnabled: Boolean = true,
     val allowScreenshots: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.Dark,
+    val uiStyle: UiStyle = UiStyle.LiquidGlass,
+    val themePalette: ThemePalette = ThemePalette.AuroraViolet,
     val aliasDefaultDomain: String = "alias.local",
     val gitRemoteUrl: String = "",
     val gitBranch: String = "main",
@@ -73,6 +90,8 @@ class AppPreferences(private val context: Context) {
         val AUTOSAVE_PROMPT = booleanPreferencesKey("autosave_prompt")
         val ALLOW_SCREENSHOTS = booleanPreferencesKey("allow_screenshots")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val UI_STYLE = stringPreferencesKey("ui_style")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
         val ALIAS_DOMAIN = stringPreferencesKey("alias_domain")
         val GIT_REMOTE_URL = stringPreferencesKey("git_remote_url")
         val GIT_BRANCH = stringPreferencesKey("git_branch")
@@ -103,6 +122,10 @@ class AppPreferences(private val context: Context) {
             allowScreenshots = prefs[Keys.ALLOW_SCREENSHOTS] ?: false,
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.Dark,
+            uiStyle = prefs[Keys.UI_STYLE]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() }
+                ?: UiStyle.LiquidGlass,
+            themePalette = prefs[Keys.THEME_PALETTE]?.let { runCatching { ThemePalette.valueOf(it) }.getOrNull() }
+                ?: ThemePalette.AuroraViolet,
             aliasDefaultDomain = prefs[Keys.ALIAS_DOMAIN] ?: "alias.local",
             gitRemoteUrl = prefs[Keys.GIT_REMOTE_URL].orEmpty(),
             gitBranch = prefs[Keys.GIT_BRANCH]?.ifBlank { "main" } ?: "main",
@@ -242,6 +265,14 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setUiStyle(style: UiStyle) {
+        context.dataStore.edit { it[Keys.UI_STYLE] = style.name }
+    }
+
+    suspend fun setThemePalette(palette: ThemePalette) {
+        context.dataStore.edit { it[Keys.THEME_PALETTE] = palette.name }
     }
 
     suspend fun setAliasDefaultDomain(domain: String) {

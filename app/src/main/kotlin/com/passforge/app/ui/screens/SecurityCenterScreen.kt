@@ -73,6 +73,7 @@ fun SecurityCenterScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 title = { Text("Security Center", fontWeight = FontWeight.Bold) },

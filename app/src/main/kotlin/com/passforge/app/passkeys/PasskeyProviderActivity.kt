@@ -45,7 +45,10 @@ import androidx.fragment.app.FragmentActivity
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.ui.screens.AuthScreen
+import com.passforge.app.ui.theme.LiquidGlassRoot
 import com.passforge.app.ui.theme.PassForgeTheme
+import com.passforge.app.ui.theme.glassTopAppBarColors
+import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.VaultItem
 import com.passforge.core.passkeys.WebAuthnCodec
@@ -76,7 +79,12 @@ class PasskeyProviderActivity : FragmentActivity() {
                 repo.checkAutoLockOnResume()
             }
 
-            PassForgeTheme(themeMode = settings.themeMode) {
+            PassForgeTheme(
+                themeMode = settings.themeMode,
+                uiStyle = settings.uiStyle,
+                themePalette = settings.themePalette
+            ) {
+                LiquidGlassRoot {
                 when (val s = authState) {
                     is VaultAuthState.Unlocked -> {
                         val createReq = remember { PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent) }
@@ -197,7 +205,16 @@ class PasskeyProviderActivity : FragmentActivity() {
                                 else -> "Save Credential" to callingPkg
                             }
 
-                            Scaffold(topBar = { TopAppBar(title = { Text("PassForge Credential") }) }) { pad ->
+                            Scaffold(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onBackground,
+                                topBar = {
+                                    TopAppBar(
+                                        title = { Text("PassForge Credential") },
+                                        colors = glassTopAppBarColors()
+                                    )
+                                }
+                            ) { pad ->
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -236,7 +253,7 @@ class PasskeyProviderActivity : FragmentActivity() {
                                                                 val existingLogin = s.items.firstOrNull {
                                                                     !it.isTrashed && it.content is ItemContent.Login &&
                                                                         (it.content as ItemContent.Login).websites.any { site ->
-                                                                            site.contains(parsed.rpId, ignoreCase = true)
+                                                                            DomainMatcher.hostsMatch(site, parsed.rpId)
                                                                         }
                                                                 }
                                                                 val now = System.currentTimeMillis()
@@ -344,6 +361,7 @@ class PasskeyProviderActivity : FragmentActivity() {
                             }
                         )
                     }
+                }
                 }
             }
         }

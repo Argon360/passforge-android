@@ -1,7 +1,9 @@
 package com.passforge.app
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
@@ -9,9 +11,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Lock
@@ -28,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +41,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.passforge.app.clipboard.ClipboardHelper
 import com.passforge.app.data.PassForgeSettings
+import com.passforge.app.data.ThemeMode
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.ui.screens.AuthScreen
 import com.passforge.app.ui.screens.GeneratorScreen
@@ -102,6 +108,19 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            suspend fun showFeedback(
+                message: String,
+                actionLabel: String? = null,
+                duration: SnackbarDuration = SnackbarDuration.Short
+            ): SnackbarResult {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                return snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = actionLabel,
+                    duration = duration
+                )
+            }
+
             fun copyWithToast(label: String, value: String, sensitive: Boolean) {
                 ClipboardHelper.copy(
                     context = this,
@@ -116,12 +135,31 @@ class MainActivity : FragmentActivity() {
                     } else {
                         "$label copied"
                     }
-                    snackbarHostState.showSnackbar(note)
+                    showFeedback(note)
                 }
             }
 
-            PassForgeTheme(themeMode = settings.themeMode) {
-                var currentTab by remember { mutableIntStateOf(0) }
+            val sysDark = isSystemInDarkTheme()
+            val effectiveDark = when (settings.themeMode) {
+                ThemeMode.System -> sysDark
+                ThemeMode.Dark -> true
+                ThemeMode.Light -> false
+            }
+            LaunchedEffect(effectiveDark) {
+                val barStyle = if (effectiveDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+
+            PassForgeTheme(
+                themeMode = settings.themeMode,
+                uiStyle = settings.uiStyle,
+                themePalette = settings.themePalette
+            ) {
+                var currentTab by rememberSaveable { mutableIntStateOf(0) }
                 var route by remember { mutableStateOf<AppRoute>(AppRoute.MainTabs) }
                 var isPushingGit by remember { mutableStateOf(false) }
                 var hideDockForModal by remember { mutableStateOf(false) }
@@ -139,15 +177,13 @@ class MainActivity : FragmentActivity() {
                 LiquidGlassRoot(
                     bottomDockPadding = if (authState is VaultAuthState.Unlocked && route is AppRoute.MainTabs) 92.dp else 0.dp,
                     overlay = {
-                        val isTabsScreen = authState is VaultAuthState.Unlocked && route is AppRoute.MainTabs
-                        if (isTabsScreen) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 90.dp)
-                            ) {
-                                SnackbarHost(snackbarHostState)
-                            }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                        ) {
+                            SnackbarHost(snackbarHostState)
                         }
                         AnimatedVisibility(
                             visible = showMainDock,
@@ -194,12 +230,12 @@ class MainActivity : FragmentActivity() {
                                                             isPushingGit = false
                                                             res.fold(
                                                                 onSuccess = { msg ->
-                                                                    snackbarHostState.showSnackbar(msg)
+                                                                    showFeedback(msg)
                                                                 },
                                                                 onFailure = { err ->
                                                                     val errMsg = err.message ?: "Push failed"
                                                                     if (errMsg.contains("Configure", ignoreCase = true)) {
-                                                                        val action = snackbarHostState.showSnackbar(
+                                                                        val action = showFeedback(
                                                                             message = errMsg,
                                                                             actionLabel = "Settings",
                                                                             duration = SnackbarDuration.Long
@@ -208,7 +244,7 @@ class MainActivity : FragmentActivity() {
                                                                             currentTab = 3
                                                                         }
                                                                     } else {
-                                                                        snackbarHostState.showSnackbar("Push failed: $errMsg")
+                                                                        showFeedback("Push failed: $errMsg")
                                                                     }
                                                                 }
                                                             )
@@ -245,7 +281,10 @@ class MainActivity : FragmentActivity() {
                                                 settings = settings,
                                                 unlocked = s,
                                                 prefs = app.preferences,
-                                                repo = app.repository
+                                                repo = app.repository,
+                                                onShowMessage = { msg ->
+                                                    scope.launch { showFeedback(msg) }
+                                                }
                                             )
                                         }
                                     }

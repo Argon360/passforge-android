@@ -64,6 +64,13 @@ class PassForgeFeatureSuiteTest {
         composeRule.onNodeWithTag(tag).performScrollTo().performClick()
     }
 
+    private fun backToVaultsHome() {
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithContentDescription("New Item").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun testAllEightItemTypesRevisionHistoryAndQr() {
         // 1. Login + TOTP + Passkey + Edit -> Revision History
@@ -93,7 +100,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.onNodeWithText("History (2)").performScrollTo().performClick()
         composeRule.onNodeWithText("Item Revision History").assertIsDisplayed()
         composeRule.onNodeWithText("Close").performClick()
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 2. Alias
         composeRule.onNodeWithContentDescription("New Item").performClick()
@@ -103,7 +110,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Alias Email").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 3. CreditCard
         composeRule.onNodeWithContentDescription("New Item").performClick()
@@ -117,7 +124,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Cardholder").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 4. Note
         composeRule.onNodeWithContentDescription("New Item").performClick()
@@ -128,7 +135,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Note Content").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 5. Identity
         composeRule.onNodeWithContentDescription("New Item").performClick()
@@ -140,7 +147,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Personal").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 6. WifiNetwork + QR Code modal
         composeRule.onNodeWithContentDescription("New Item").performClick()
@@ -155,7 +162,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.onNodeWithText("Show Wi-Fi QR Code").performClick()
         composeRule.onNodeWithText("Scan to Join ForgeNet5G").assertIsDisplayed()
         composeRule.onNodeWithText("Close").performClick()
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 7. SshKey + Ed25519 generator
         composeRule.onNodeWithContentDescription("New Item").performClick()
@@ -166,7 +173,7 @@ class PassForgeFeatureSuiteTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Fingerprint").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithContentDescription("Back").performClick()
+        backToVaultsHome()
 
         // 8. Custom Item + Custom Fields
         composeRule.onNodeWithContentDescription("New Item").performClick()

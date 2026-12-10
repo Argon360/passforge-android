@@ -6,11 +6,11 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.passforge.app.data.UiStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -82,8 +84,8 @@ data class GlassNavDestination(
 )
 
 /**
- * Root atmospheric aurora backdrop + Haze layer orchestration so scrolling cards
- * and floating chrome refract live depth without feedback loops.
+ * Root backdrop + Haze orchestration adapting cleanly across Liquid Glass,
+ * Android 18 Expressive, and Minimal Flat UI styles.
  */
 @Composable
 fun LiquidGlassRoot(
@@ -95,11 +97,13 @@ fun LiquidGlassRoot(
     val backdropHaze = rememberHazeState()
     val contentHaze = rememberHazeState()
     val isDark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
 
     CompositionLocalProvider(
         LocalGlassBackdropHaze provides backdropHaze,
         LocalGlassContentHaze provides contentHaze,
-        LocalBottomDockPadding provides bottomDockPadding
+        LocalBottomDockPadding provides bottomDockPadding,
+        LocalContentColor provides MaterialTheme.colorScheme.onBackground
     ) {
         Box(modifier = modifier.fillMaxSize()) {
             Box(
@@ -107,8 +111,9 @@ fun LiquidGlassRoot(
                     .fillMaxSize()
                     .hazeSource(state = contentHaze)
             ) {
-                LiquidGlassBackdrop(
+                PassForgeBackdrop(
                     isDark = isDark,
+                    uiStyle = uiStyle,
                     modifier = Modifier
                         .matchParentSize()
                         .hazeSource(state = backdropHaze)
@@ -121,126 +126,113 @@ fun LiquidGlassRoot(
 }
 
 @Composable
-fun LiquidGlassBackdrop(
+fun PassForgeBackdrop(
     isDark: Boolean,
+    uiStyle: UiStyle,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "aurora")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 16_000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "auroraDrift"
-    )
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val baseBg = MaterialTheme.colorScheme.background
 
-    val baseBg = if (isDark) Color(0xFF070611) else Color(0xFFEDF1FC)
-    val orbViolet = if (isDark) Color(0x886D4AFF) else Color(0x55987EFF)
-    val orbCyan = if (isDark) Color(0x7026D0E8) else Color(0x5575DDF4)
-    val orbIndigo = if (isDark) Color(0x664A33B8) else Color(0x45B9A7FF)
-    val orbMagenta = if (isDark) Color(0x42D946EF) else Color(0x38F2B8FF)
+    when (uiStyle) {
+        UiStyle.Minimal -> {
+            Box(modifier = modifier.background(baseBg))
+        }
+        UiStyle.Android18 -> {
+            val topTint = if (isDark) primary.copy(alpha = 0.14f) else primary.copy(alpha = 0.10f)
+            val midTint = if (isDark) secondary.copy(alpha = 0.06f) else secondary.copy(alpha = 0.06f)
+            Box(
+                modifier = modifier
+                    .background(baseBg)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(topTint, midTint, Color.Transparent)
+                        )
+                    )
+            )
+        }
+        UiStyle.LiquidGlass -> {
+            val transition = rememberInfiniteTransition(label = "aurora")
+            val drift by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 16_000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "auroraDrift"
+            )
 
-    Canvas(modifier = modifier.background(baseBg)) {
-        val w = size.width
-        val h = size.height
+            val orb1 = primary.copy(alpha = if (isDark) 0.42f else 0.28f)
+            val orb2 = secondary.copy(alpha = if (isDark) 0.36f else 0.24f)
+            val orb3 = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.44f else 0.32f)
 
-        val c1 = Offset(w * (0.14f + 0.10f * drift), h * (0.12f + 0.06f * drift))
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbViolet, orbIndigo.copy(alpha = 0.25f), Color.Transparent),
-                center = c1,
-                radius = w * 0.92f
-            ),
-            radius = w * 0.92f,
-            center = c1
-        )
+            Canvas(modifier = modifier.background(baseBg)) {
+                val w = size.width
+                val h = size.height
 
-        val c2 = Offset(w * (0.88f - 0.12f * drift), h * (0.42f + 0.10f * drift))
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbCyan, orbCyan.copy(alpha = 0.16f), Color.Transparent),
-                center = c2,
-                radius = w * 0.84f
-            ),
-            radius = w * 0.84f,
-            center = c2
-        )
+                val c1 = Offset(w * (0.14f + 0.10f * drift), h * (0.12f + 0.06f * drift))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orb1, orb3.copy(alpha = 0.18f), Color.Transparent),
+                        center = c1,
+                        radius = w * 0.92f
+                    ),
+                    radius = w * 0.92f,
+                    center = c1
+                )
 
-        val c3 = Offset(w * (0.30f + 0.16f * drift), h * (0.86f - 0.08f * drift))
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(orbMagenta, orbViolet.copy(alpha = 0.18f), Color.Transparent),
-                center = c3,
-                radius = w * 0.88f
-            ),
-            radius = w * 0.88f,
-            center = c3
-        )
+                val c2 = Offset(w * (0.88f - 0.12f * drift), h * (0.42f + 0.10f * drift))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orb2, orb2.copy(alpha = 0.12f), Color.Transparent),
+                        center = c2,
+                        radius = w * 0.84f
+                    ),
+                    radius = w * 0.84f,
+                    center = c2
+                )
+
+                val c3 = Offset(w * (0.30f + 0.16f * drift), h * (0.86f - 0.08f * drift))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orb3, orb1.copy(alpha = 0.14f), Color.Transparent),
+                        center = c3,
+                        radius = w * 0.88f
+                    ),
+                    radius = w * 0.88f,
+                    center = c3
+                )
+            }
+        }
     }
 }
 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(22.dp),
+    shape: RoundedCornerShape? = null,
     accentColor: Color? = null,
     useLiveBlur: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val hazeState = if (useLiveBlur) LocalGlassBackdropHaze.current else null
+    val uiStyle = LocalUiStyle.current
+    val hazeState = LocalGlassBackdropHaze.current
     val interactionSource = remember { MutableInteractionSource() }
-
-    val glassTint = when {
-        isDark && accentColor != null -> Color(0xFF18152C).copy(alpha = 0.56f)
-        isDark -> Color(0xFF171429).copy(alpha = 0.52f)
-        accentColor != null -> Color(0xFFFFFFFF).copy(alpha = 0.72f)
-        else -> Color(0xFFFFFFFF).copy(alpha = 0.66f)
+    val resolvedShape = shape ?: when (uiStyle) {
+        UiStyle.Android18 -> RoundedCornerShape(28.dp)
+        UiStyle.LiquidGlass -> RoundedCornerShape(22.dp)
+        UiStyle.Minimal -> RoundedCornerShape(16.dp)
     }
 
-    val fillBrush = remember(isDark, accentColor) {
-        if (isDark) {
-            Brush.linearGradient(
-                colors = listOf(
-                    (accentColor ?: Color.White).copy(alpha = if (accentColor != null) 0.14f else 0.10f),
-                    Color(0xFF1B1833).copy(alpha = 0.62f),
-                    Color(0xFF110F22).copy(alpha = 0.72f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.88f),
-                    (accentColor ?: Color(0xFFE7ECFB)).copy(alpha = 0.60f),
-                    Color(0xFFF3F6FF).copy(alpha = 0.76f)
-                )
-            )
-        }
-    }
-
-    val rimBrush = remember(isDark, accentColor) {
-        if (isDark) {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.34f),
-                    (accentColor ?: ProtonVioletLight).copy(alpha = 0.24f),
-                    CyanAurora.copy(alpha = 0.12f),
-                    Color.White.copy(alpha = 0.06f)
-                )
-            )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.95f),
-                    (accentColor ?: ProtonViolet).copy(alpha = 0.24f),
-                    Color.White.copy(alpha = 0.45f)
-                )
-            )
-        }
-    }
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val surfaceHigh = MaterialTheme.colorScheme.surfaceContainerHigh
+    val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
+    val outlineVar = MaterialTheme.colorScheme.outlineVariant
 
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
@@ -249,16 +241,90 @@ fun GlassCard(
         label = "glassCardScale"
     )
 
-    val glassStyle = remember(isDark, accentColor, glassTint) {
-        val bgColor = if (isDark) Color(0xFF0E0C1D) else Color(0xFFEFF2FC)
-        val fallbackTint = if (isDark) Color(0xD618152C) else Color(0xE0FFFFFF)
+    val fillBrush = remember(isDark, uiStyle, accentColor, surfaceHigh, surfaceLow) {
+        when (uiStyle) {
+            UiStyle.LiquidGlass -> if (isDark) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        (accentColor ?: Color.White).copy(alpha = if (accentColor != null) 0.14f else 0.09f),
+                        surfaceHigh.copy(alpha = 0.78f),
+                        surfaceLow.copy(alpha = 0.88f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.90f),
+                        (accentColor ?: surfaceHigh).copy(alpha = if (accentColor != null) 0.14f else 0.72f),
+                        Color.White.copy(alpha = 0.82f)
+                    )
+                )
+            }
+            UiStyle.Android18 -> {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        surfaceHigh,
+                        surfaceLow.copy(alpha = 0.96f)
+                    )
+                )
+            }
+            UiStyle.Minimal -> Brush.verticalGradient(listOf(surfaceLow, surfaceLow))
+        }
+    }
+
+    val rimBrush = remember(isDark, uiStyle, accentColor, primary, secondary, outlineVar) {
+        when (uiStyle) {
+            UiStyle.LiquidGlass -> if (isDark) {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.34f),
+                        (accentColor ?: primary).copy(alpha = 0.28f),
+                        secondary.copy(alpha = 0.14f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                )
+            } else {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.96f),
+                        (accentColor ?: primary).copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.50f)
+                    )
+                )
+            }
+            UiStyle.Android18 -> Brush.linearGradient(
+                listOf(
+                    (accentColor ?: primary).copy(alpha = if (isDark) 0.26f else 0.18f),
+                    outlineVar
+                )
+            )
+            UiStyle.Minimal -> Brush.linearGradient(
+                listOf(
+                    outlineVar,
+                    outlineVar
+                )
+            )
+        }
+    }
+
+    val glassStyle = remember(isDark, surfaceLow, surfaceHigh, uiStyle) {
         HazeStyle(
-            backgroundColor = bgColor,
-            tint = HazeTint(glassTint),
+            backgroundColor = surfaceLow,
+            tint = HazeTint(surfaceHigh.copy(alpha = if (isDark) 0.45f else 0.65f)),
             blurRadius = 20.dp,
             noiseFactor = 0.04f,
-            fallbackTint = HazeTint(fallbackTint)
+            fallbackTint = if (uiStyle == UiStyle.LiquidGlass) {
+                HazeTint(surfaceHigh.copy(alpha = if (isDark) 0.85f else 0.90f))
+            } else {
+                HazeTint.Unspecified
+            }
         )
+    }
+
+    val elevation = when (uiStyle) {
+        UiStyle.LiquidGlass -> if (isDark) 10.dp else 6.dp
+        UiStyle.Android18 -> if (isDark) 6.dp else 4.dp
+        UiStyle.Minimal -> 0.dp
     }
 
     val baseMod = modifier
@@ -267,21 +333,30 @@ fun GlassCard(
             scaleY = pressScale
         }
         .shadow(
-            elevation = if (isDark) 10.dp else 6.dp,
-            shape = shape,
-            ambientColor = (accentColor ?: ProtonViolet).copy(alpha = 0.18f),
-            spotColor = (accentColor ?: CyanAurora).copy(alpha = 0.16f)
+            elevation = elevation,
+            shape = resolvedShape,
+            ambientColor = (accentColor ?: primary).copy(alpha = 0.16f),
+            spotColor = (accentColor ?: secondary).copy(alpha = 0.16f)
         )
-        .clip(shape)
+        .clip(resolvedShape)
         .then(
             if (hazeState != null) {
-                Modifier.hazeEffect(state = hazeState, style = glassStyle)
+                Modifier.hazeEffect(state = hazeState, style = glassStyle) {
+                    blurEnabled = useLiveBlur && uiStyle == UiStyle.LiquidGlass
+                }
             } else {
                 Modifier
             }
         )
-        .background(fillBrush, shape)
-        .border(width = 1.dp, brush = rimBrush, shape = shape)
+        .background(fillBrush, resolvedShape)
+        .then(
+            if (uiStyle == UiStyle.Android18 && accentColor != null) {
+                Modifier.background(accentColor.copy(alpha = if (isDark) 0.07f else 0.04f), resolvedShape)
+            } else {
+                Modifier
+            }
+        )
+        .border(width = 1.dp, brush = rimBrush, shape = resolvedShape)
         .then(
             if (onClick != null) {
                 Modifier.clickable(
@@ -311,15 +386,16 @@ fun GlassIconOrb(
     shape: Shape = RoundedCornerShape(14.dp)
 ) {
     val isDark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
     val fill = Brush.linearGradient(
         colors = listOf(
-            accent.copy(alpha = if (isDark) 0.34f else 0.22f),
-            accent.copy(alpha = if (isDark) 0.14f else 0.10f)
+            accent.copy(alpha = if (isDark) 0.36f else 0.22f),
+            accent.copy(alpha = if (isDark) 0.16f else 0.10f)
         )
     )
     val rim = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (isDark) 0.42f else 0.85f),
+            Color.White.copy(alpha = if (isDark && uiStyle == UiStyle.LiquidGlass) 0.42f else 0.70f),
             accent.copy(alpha = 0.35f)
         )
     )
@@ -348,40 +424,59 @@ fun FloatingGlassDock(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
     val contentHaze = LocalGlassContentHaze.current
-    val pillShape = RoundedCornerShape(34.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val outlineVar = MaterialTheme.colorScheme.outlineVariant
+    val pillShape = if (uiStyle == UiStyle.Minimal) RoundedCornerShape(20.dp) else RoundedCornerShape(34.dp)
 
-    val dockTint = if (isDark) Color(0xFF141128).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.62f)
-    val dockRim = remember(isDark) {
-        if (isDark) {
-            Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.42f),
-                    ProtonVioletLight.copy(alpha = 0.28f),
-                    CyanAurora.copy(alpha = 0.24f),
-                    Color.White.copy(alpha = 0.10f)
+    val dockSurface = when (uiStyle) {
+        UiStyle.LiquidGlass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.62f else 0.72f)
+        UiStyle.Android18 -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
+        UiStyle.Minimal -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val dockRim = remember(isDark, uiStyle, primary, secondary, outlineVar) {
+        when (uiStyle) {
+            UiStyle.LiquidGlass -> if (isDark) {
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.42f),
+                        primary.copy(alpha = 0.30f),
+                        secondary.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.12f)
+                    )
                 )
+            } else {
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.98f),
+                        primary.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.70f)
+                    )
+                )
+            }
+            UiStyle.Android18 -> Brush.linearGradient(
+                listOf(primary.copy(alpha = 0.25f), outlineVar)
             )
-        } else {
-            Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.98f),
-                    ProtonViolet.copy(alpha = 0.24f),
-                    Color.White.copy(alpha = 0.65f)
-                )
+            UiStyle.Minimal -> Brush.linearGradient(
+                listOf(outlineVar, outlineVar)
             )
         }
     }
 
-    val dockGlassStyle = remember(isDark, dockTint) {
+    val dockGlassStyle = remember(isDark, dockSurface, uiStyle) {
         val bgColor = if (isDark) Color(0xFF0A0816) else Color(0xFFF3F6FF)
-        val fallbackTint = if (isDark) Color(0xE0141128) else Color(0xE6FFFFFF)
         HazeStyle(
             backgroundColor = bgColor,
-            tint = HazeTint(dockTint),
+            tint = HazeTint(dockSurface),
             blurRadius = 26.dp,
             noiseFactor = 0.05f,
-            fallbackTint = HazeTint(fallbackTint)
+            fallbackTint = if (uiStyle == UiStyle.LiquidGlass) {
+                HazeTint(dockSurface.copy(alpha = 0.92f))
+            } else {
+                HazeTint.Unspecified
+            }
         )
     }
 
@@ -392,35 +487,37 @@ fun FloatingGlassDock(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        androidx.compose.foundation.layout.BoxWithConstraints(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(66.dp)
                 .shadow(
-                    elevation = if (isDark) 20.dp else 14.dp,
+                    elevation = if (uiStyle == UiStyle.Minimal) 4.dp else 18.dp,
                     shape = pillShape,
-                    ambientColor = ProtonViolet.copy(alpha = 0.28f),
-                    spotColor = CyanAurora.copy(alpha = 0.22f)
+                    ambientColor = primary.copy(alpha = 0.25f),
+                    spotColor = secondary.copy(alpha = 0.22f)
                 )
                 .clip(pillShape)
                 .then(
                     if (contentHaze != null) {
-                        Modifier.hazeEffect(state = contentHaze, style = dockGlassStyle)
+                        Modifier.hazeEffect(state = contentHaze, style = dockGlassStyle) {
+                            blurEnabled = uiStyle == UiStyle.LiquidGlass
+                        }
                     } else {
-                        Modifier.background(dockTint, pillShape)
+                        Modifier.background(dockSurface, pillShape)
                     }
                 )
                 .background(
                     Brush.verticalGradient(
                         if (isDark) {
-                            listOf(Color.White.copy(alpha = 0.08f), Color(0xFF0E0C1D).copy(alpha = 0.36f))
+                            listOf(Color.White.copy(alpha = 0.06f), dockSurface)
                         } else {
-                            listOf(Color.White.copy(alpha = 0.56f), Color(0xFFEAEFFA).copy(alpha = 0.36f))
+                            listOf(Color.White.copy(alpha = 0.56f), dockSurface)
                         }
                     ),
                     pillShape
                 )
-                .border(1.1.dp, dockRim, pillShape)
+                .border(1.dp, dockRim, pillShape)
                 .padding(4.dp)
         ) {
             val slotWidth = maxWidth / destinations.size.coerceAtLeast(1)
@@ -433,7 +530,7 @@ fun FloatingGlassDock(
                 label = "glassDockIndicator"
             )
 
-            val indicatorShape = RoundedCornerShape(28.dp)
+            val indicatorShape = if (uiStyle == UiStyle.Minimal) RoundedCornerShape(16.dp) else RoundedCornerShape(28.dp)
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
@@ -442,15 +539,15 @@ fun FloatingGlassDock(
                     .clip(indicatorShape)
                     .background(
                         Brush.linearGradient(
-                            if (isDark) {
+                            if (uiStyle == UiStyle.Android18) {
                                 listOf(
-                                    ProtonVioletLight.copy(alpha = 0.36f),
-                                    CyanAurora.copy(alpha = 0.22f)
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.primaryContainer
                                 )
                             } else {
                                 listOf(
-                                    ProtonViolet.copy(alpha = 0.18f),
-                                    CyanAurora.copy(alpha = 0.16f)
+                                    primary.copy(alpha = if (isDark) 0.34f else 0.20f),
+                                    secondary.copy(alpha = if (isDark) 0.22f else 0.16f)
                                 )
                             }
                         )
@@ -459,7 +556,7 @@ fun FloatingGlassDock(
                         width = 0.9.dp,
                         brush = Brush.linearGradient(
                             listOf(
-                                Color.White.copy(alpha = if (isDark) 0.45f else 0.90f),
+                                Color.White.copy(alpha = if (isDark) 0.38f else 0.85f),
                                 Color.Transparent
                             )
                         ),
@@ -470,12 +567,13 @@ fun FloatingGlassDock(
             Row(modifier = Modifier.fillMaxSize()) {
                 destinations.forEachIndexed { idx, dest ->
                     val selected = idx == selectedIndex
+                    val selectedTint = when {
+                        uiStyle == UiStyle.Android18 -> MaterialTheme.colorScheme.onPrimaryContainer
+                        isDark -> Color.White
+                        else -> primary
+                    }
                     val tintColor by animateColorAsState(
-                        targetValue = when {
-                            selected && isDark -> Color.White
-                            selected -> ProtonViolet
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        targetValue = if (selected) selectedTint else MaterialTheme.colorScheme.onSurfaceVariant,
                         label = "dockItemTint"
                     )
                     Column(
@@ -521,29 +619,38 @@ fun FloatingGlassFab(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
     val shape = RoundedCornerShape(20.dp)
     val rim = Brush.linearGradient(
         listOf(
-            Color.White.copy(alpha = if (isDark) 0.55f else 0.90f),
-            CyanAurora.copy(alpha = 0.45f)
+            Color.White.copy(alpha = if (isDark) 0.50f else 0.88f),
+            secondary.copy(alpha = 0.40f)
         )
     )
+    val bgBrush = if (uiStyle == UiStyle.Android18) {
+        Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primaryContainer))
+    } else {
+        Brush.linearGradient(listOf(primary, secondary))
+    }
+    val fgTint = if (uiStyle == UiStyle.Android18) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        if (isDark) Color(0xFF0A0816) else Color.White
+    }
+
     Box(
         modifier = modifier
             .size(58.dp)
             .shadow(
-                elevation = 16.dp,
+                elevation = 14.dp,
                 shape = shape,
-                ambientColor = ProtonViolet.copy(alpha = 0.45f),
-                spotColor = CyanAurora.copy(alpha = 0.40f)
+                ambientColor = primary.copy(alpha = 0.40f),
+                spotColor = secondary.copy(alpha = 0.35f)
             )
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(ProtonViolet, Color(0xFF4F46E5), Color(0xFF1BB7D4))
-                ),
-                shape
-            )
+            .background(bgBrush, shape)
             .border(1.2.dp, rim, shape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -551,7 +658,7 @@ fun FloatingGlassFab(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = Color.White,
+            tint = fgTint,
             modifier = Modifier.size(26.dp)
         )
     }
@@ -562,31 +669,60 @@ fun FloatingGlassFab(
 fun glassTopAppBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
     containerColor = Color.Transparent,
     scrolledContainerColor = Color.Transparent,
-    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-    titleContentColor = MaterialTheme.colorScheme.onSurface,
-    actionIconContentColor = MaterialTheme.colorScheme.onSurface
+    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+    titleContentColor = MaterialTheme.colorScheme.onBackground,
+    actionIconContentColor = MaterialTheme.colorScheme.onBackground
 )
 
 @Composable
 fun glassTextFieldColors(): TextFieldColors {
     val isDark = LocalIsDarkTheme.current
+    val uiStyle = LocalUiStyle.current
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val onSurfaceVar = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val focusedBg = when (uiStyle) {
+        UiStyle.LiquidGlass -> if (isDark) Color(0x70211C3B) else Color(0xE0FFFFFF)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val unfocusedBg = when (uiStyle) {
+        UiStyle.LiquidGlass -> if (isDark) Color(0x5217142B) else Color(0xB8FFFFFF)
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
     return OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = if (isDark) Color(0x661E1A35) else Color(0xCCFFFFFF),
-        unfocusedContainerColor = if (isDark) Color(0x4D171429) else Color(0x99FFFFFF),
-        disabledContainerColor = if (isDark) Color(0x33171429) else Color(0x66FFFFFF),
-        focusedBorderColor = if (isDark) CyanAurora.copy(alpha = 0.72f) else ProtonViolet.copy(alpha = 0.75f),
-        unfocusedBorderColor = if (isDark) Color.White.copy(alpha = 0.22f) else Color(0x38585080)
+        focusedTextColor = onSurface,
+        unfocusedTextColor = onSurface,
+        disabledTextColor = onSurface.copy(alpha = 0.45f),
+        cursorColor = primary,
+        focusedLabelColor = primary,
+        unfocusedLabelColor = onSurfaceVar,
+        focusedPlaceholderColor = onSurfaceVar,
+        unfocusedPlaceholderColor = onSurfaceVar,
+        focusedLeadingIconColor = primary,
+        unfocusedLeadingIconColor = onSurfaceVar,
+        focusedTrailingIconColor = onSurfaceVar,
+        unfocusedTrailingIconColor = onSurfaceVar,
+        focusedContainerColor = focusedBg,
+        unfocusedContainerColor = unfocusedBg,
+        disabledContainerColor = unfocusedBg.copy(alpha = 0.5f),
+        focusedBorderColor = primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline
     )
 }
 
 @Composable
 fun glassChipColors(): SelectableChipColors {
     val isDark = LocalIsDarkTheme.current
+    val primary = MaterialTheme.colorScheme.primary
     return FilterChipDefaults.filterChipColors(
-        containerColor = if (isDark) Color(0x551B1830) else Color(0xA6FFFFFF),
-        selectedContainerColor = if (isDark) ProtonVioletLight.copy(alpha = 0.28f) else ProtonViolet.copy(alpha = 0.18f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.72f else 0.88f),
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        selectedLabelColor = if (isDark) Color.White else ProtonViolet
+        selectedLabelColor = if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else primary,
+        iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedLeadingIconColor = if (isDark) MaterialTheme.colorScheme.onPrimaryContainer else primary
     )
 }
 

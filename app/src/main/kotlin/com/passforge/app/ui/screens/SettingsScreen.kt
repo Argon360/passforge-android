@@ -5,10 +5,13 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,8 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
@@ -51,15 +55,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.AppPreferences
 import com.passforge.app.data.PassForgeSettings
 import com.passforge.app.data.ThemeMode
+import com.passforge.app.data.ThemePalette
+import com.passforge.app.data.UiStyle
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.data.VaultRepository
 import com.passforge.app.security.KeystoreHelper
 import com.passforge.app.ui.theme.CyanAurora
+import com.passforge.app.ui.theme.DangerRed
 import com.passforge.app.ui.theme.GlassBanner
 import com.passforge.app.ui.theme.GlassCard
 import com.passforge.app.ui.theme.LocalBottomDockPadding
@@ -67,10 +75,15 @@ import com.passforge.app.ui.theme.ProtonViolet
 import com.passforge.app.ui.theme.SuccessGreen
 import com.passforge.app.ui.theme.WarningAmber
 import com.passforge.app.ui.theme.glassChipColors
+import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.app.ui.theme.glassTopAppBarColors
+import com.passforge.app.ui.theme.palettePreviewColor
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.transfer.ExportFormat
+import com.passforge.core.transfer.ImportExportEngine
 import com.passforge.core.transfer.ImportFormat
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -81,7 +94,8 @@ fun SettingsScreen(
     settings: PassForgeSettings,
     unlocked: VaultAuthState.Unlocked,
     prefs: AppPreferences,
-    repo: VaultRepository
+    repo: VaultRepository,
+    onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -91,7 +105,18 @@ fun SettingsScreen(
     var gitUser by remember(settings.gitUsername) { mutableStateOf(settings.gitUsername) }
     var gitToken by remember { mutableStateOf("") }
     var syncing by remember { mutableStateOf(false) }
-    var statusBanner by remember { mutableStateOf<String?>(null) }
+    var statusBanner by rememberSaveable { mutableStateOf<String?>(null) }
+    var transferStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    var transferIsError by rememberSaveable { mutableStateOf(false) }
+
+    fun publishStatus(message: String, isTransfer: Boolean = false, isError: Boolean = false) {
+        statusBanner = message
+        if (isTransfer) {
+            transferStatus = message
+            transferIsError = isError
+        }
+        onShowMessage(message)
+    }
 
     var aliasDomain by remember(settings.aliasDefaultDomain) { mutableStateOf(settings.aliasDefaultDomain) }
     var relayProvider by remember(settings.aliasRelayProvider) { mutableStateOf(settings.aliasRelayProvider) }
@@ -105,6 +130,7 @@ fun SettingsScreen(
     var showExtraPwDialog by remember { mutableStateOf(false) }
     var showChangeMasterDialog by remember { mutableStateOf(false) }
     var showExportEncDialog by rememberSaveable { mutableStateOf(false) }
+    var showPasteImportDialog by rememberSaveable { mutableStateOf(false) }
     var pendingImportUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExportFormatName by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExportPassword by remember { mutableStateOf<String?>(null) }
@@ -122,8 +148,8 @@ fun SettingsScreen(
         transferBusy = true
         scope.launch {
             repo.exportToUri(uri, format, password)
-                .onSuccess { statusBanner = it }
-                .onFailure { statusBanner = "Export failed: ${it.message}" }
+                .onSuccess { publishStatus(it, isTransfer = true, isError = false) }
+                .onFailure { publishStatus("Export failed: ${it.message}", isTransfer = true, isError = true) }
             transferBusy = false
         }
     }
@@ -139,7 +165,7 @@ fun SettingsScreen(
     val importAnyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         if (primaryVaultId.isEmpty()) {
-            statusBanner = "Import failed: no primary vault available."
+            publishStatus("Import failed: no primary vault available.", isTransfer = true, isError = true)
             return@rememberLauncherForActivityResult
         }
         transferBusy = true
@@ -151,14 +177,14 @@ fun SettingsScreen(
                         pendingImportUriString = uri.toString()
                     } else {
                         repo.importFromUri(uri, primaryVaultId)
-                            .onSuccess { statusBanner = it }
-                            .onFailure { statusBanner = "Import failed: ${it.message}" }
+                            .onSuccess { publishStatus(it, isTransfer = true, isError = false) }
+                            .onFailure { publishStatus("Import failed: ${it.message}", isTransfer = true, isError = true) }
                         transferBusy = false
                     }
                 }
                 .onFailure { err ->
                     transferBusy = false
-                    statusBanner = "Import failed: ${err.message}"
+                    publishStatus("Import failed: ${err.message}", isTransfer = true, isError = true)
                 }
         }
     }
@@ -176,7 +202,7 @@ fun SettingsScreen(
         }.onFailure {
             pendingExportFormatName = null
             pendingExportPassword = null
-            statusBanner = "Could not open file saver: ${it.message}"
+            publishStatus("Could not open file saver: ${it.message}", isTransfer = true, isError = true)
         }
     }
 
@@ -184,6 +210,7 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 title = { Text("Settings & Git Sync", fontWeight = FontWeight.Bold) },
@@ -218,17 +245,21 @@ fun SettingsScreen(
                         label = { Text("Private Git HTTPS URL") },
                         placeholder = { Text("https://github.com/you/private-vault.git") },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassTextFieldColors(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = gitBranch, onValueChange = { gitBranch = it }, label = { Text("Branch") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = gitUser, onValueChange = { gitUser = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = gitBranch, onValueChange = { gitBranch = it }, label = { Text("Branch") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = gitUser, onValueChange = { gitUser = it }, label = { Text("Username") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.weight(1f))
                     }
                     OutlinedTextField(
                         value = gitToken,
                         onValueChange = { gitToken = it },
                         label = { Text(if (settings.hasGitToken) "Personal Access Token (saved — enter to replace)" else "Personal Access Token (PAT)") },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassTextFieldColors(),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -238,7 +269,7 @@ fun SettingsScreen(
                                 scope.launch {
                                     prefs.saveGitConfig(gitUrl, gitBranch, gitUser, gitToken.takeIf { it.isNotBlank() })
                                     gitToken = ""
-                                    statusBanner = "Git sync settings saved (PAT sealed in Android Keystore)."
+                                    publishStatus("Git sync settings saved (PAT sealed in Android Keystore).")
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -253,9 +284,9 @@ fun SettingsScreen(
                                     gitToken = ""
                                     val res = repo.syncWithGit()
                                     syncing = false
-                                    statusBanner = res.fold(
-                                        onSuccess = { it },
-                                        onFailure = { "Sync failed: ${it.message}" }
+                                    res.fold(
+                                        onSuccess = { publishStatus(it) },
+                                        onFailure = { publishStatus("Sync failed: ${it.message}") }
                                     )
                                 }
                             },
@@ -295,7 +326,7 @@ fun SettingsScreen(
             GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("App Lock & Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val bioSupported = remember { KeystoreHelper.isBiometricAvailable(context) }
                         AppLockMode.entries.forEach { mode ->
                             val enabled = when (mode) {
@@ -306,6 +337,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = settings.appLockMode == mode,
                                 enabled = enabled,
+                                colors = glassChipColors(),
                                 onClick = { scope.launch { prefs.setLockMode(mode) } },
                                 label = { Text(mode.name) }
                             )
@@ -313,10 +345,11 @@ fun SettingsScreen(
                     }
 
                     Text("Auto-lock timeout", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0 to "Immediate", 60 to "1 min", 300 to "5 min", 3600 to "1 hr").forEach { (sec, label) ->
                             FilterChip(
                                 selected = settings.autoLockSeconds == sec,
+                                colors = glassChipColors(),
                                 onClick = { scope.launch { prefs.setAutoLockSeconds(sec) } },
                                 label = { Text(label) }
                             )
@@ -407,10 +440,11 @@ fun SettingsScreen(
                     }
 
                     Text("Clear clipboard automatically", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(0 to "Never", 60 to "1 min", 180 to "3 min").forEach { (sec, label) ->
                             FilterChip(
                                 selected = settings.clipboardClearSeconds == sec,
+                                colors = glassChipColors(),
                                 onClick = { scope.launch { prefs.setClipboardClearSeconds(sec) } },
                                 label = { Text(label) }
                             )
@@ -436,6 +470,7 @@ fun SettingsScreen(
                         AliasRelayProvider.entries.forEach { provider ->
                             FilterChip(
                                 selected = relayProvider == provider,
+                                colors = glassChipColors(),
                                 onClick = { relayProvider = provider },
                                 label = { Text(provider.label) }
                             )
@@ -449,6 +484,8 @@ fun SettingsScreen(
                                 Text(if (settings.hasAliasRelayToken) "Relay API Key / Token (saved — enter to replace)" else "Relay API Key / Token")
                             },
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassTextFieldColors(),
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -458,6 +495,8 @@ fun SettingsScreen(
                             label = { Text("Server URL (optional override)") },
                             placeholder = { Text(relayProvider.defaultBaseUrl) },
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassTextFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (relayProvider == AliasRelayProvider.AddyIo || relayProvider == AliasRelayProvider.Cloudflare) {
@@ -471,6 +510,8 @@ fun SettingsScreen(
                                     )
                                 },
                                 singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = glassTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -480,6 +521,8 @@ fun SettingsScreen(
                                 onValueChange = { relayForwardTo = it },
                                 label = { Text("Forward To Inbox Email") },
                                 singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = glassTextFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -541,10 +584,10 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Import / Export, Alias Domain, Theme
+            // 5. Import & Export
             GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Import, Export & Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Import & Export Backups", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
                         "Import auto-detects PassForge (.enc.json, .json), Proton Pass (.zip/.json), Bitwarden (.json/.csv), 1Password (.1pux/.1pif/.csv), KeePass (.xml/.csv), Chrome, Firefox, Safari, LastPass, Dashlane, and Keeper.",
                         style = MaterialTheme.typography.bodySmall,
@@ -555,7 +598,7 @@ fun SettingsScreen(
                         onClick = {
                             repo.suppressNextAutoLock()
                             runCatching { importAnyLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { statusBanner = "Could not open file picker: ${it.message}" }
+                                .onFailure { publishStatus("Could not open file picker: ${it.message}", isTransfer = true, isError = true) }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -566,25 +609,42 @@ fun SettingsScreen(
                             Text("Import Passwords / Vault")
                         }
                     }
+                    OutlinedButton(
+                        enabled = !transferBusy,
+                        onClick = { showPasteImportDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Paste Backup / CSV / JSON Text")
+                    }
+                    val exportBtnPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             enabled = !transferBusy,
                             onClick = { showExportEncDialog = true },
+                            contentPadding = exportBtnPadding,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Upload, null, modifier = Modifier.padding(end = 4.dp))
-                            Text("Export Enc")
+                            Text("Export Enc", textAlign = TextAlign.Center, maxLines = 2)
                         }
                         OutlinedButton(
                             enabled = !transferBusy,
                             onClick = { launchExport(ExportFormat.PassForgeJson) },
+                            contentPadding = exportBtnPadding,
                             modifier = Modifier.weight(1f)
-                        ) { Text("Export JSON") }
+                        ) { Text("Export JSON", textAlign = TextAlign.Center, maxLines = 2) }
                         OutlinedButton(
                             enabled = !transferBusy,
                             onClick = { launchExport(ExportFormat.Csv) },
+                            contentPadding = exportBtnPadding,
                             modifier = Modifier.weight(1f)
-                        ) { Text("Export CSV") }
+                        ) { Text("Export CSV", textAlign = TextAlign.Center, maxLines = 2) }
+                    }
+
+                    transferStatus?.let { msg ->
+                        GlassBanner(
+                            text = msg,
+                            accent = if (transferIsError) DangerRed else SuccessGreen
+                        )
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -593,23 +653,72 @@ fun SettingsScreen(
                             onValueChange = { aliasDomain = it },
                             label = { Text("Default Alias Domain") },
                             singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = glassTextFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         Button(onClick = {
                             scope.launch {
                                 prefs.setAliasDefaultDomain(aliasDomain)
-                                statusBanner = "Alias domain saved."
+                                publishStatus("Alias domain saved.")
                             }
                         }) { Text("Save") }
                     }
+                }
+            }
 
-                    Text("Theme", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 6. Appearance & Theme Studio
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = MaterialTheme.colorScheme.primary) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Appearance & Themes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Switch between Android 18 Material Expressive, frosted Liquid Glass, dynamic Material Hue 3, and curated color palettes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Text("UI Style", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        UiStyle.entries.forEach { style ->
+                            FilterChip(
+                                selected = settings.uiStyle == style,
+                                onClick = { scope.launch { prefs.setUiStyle(style) } },
+                                colors = glassChipColors(),
+                                modifier = Modifier.testTag("ui_style_${style.name}"),
+                                label = { Text(style.label) }
+                            )
+                        }
+                    }
+
+                    Text("Color Theme", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ThemePalette.entries.forEach { palette ->
+                            FilterChip(
+                                selected = settings.themePalette == palette,
+                                onClick = { scope.launch { prefs.setThemePalette(palette) } },
+                                colors = glassChipColors(),
+                                modifier = Modifier.testTag("theme_palette_${palette.name}"),
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(palettePreviewColor(palette))
+                                    )
+                                },
+                                label = { Text(palette.label) }
+                            )
+                        }
+                    }
+
+                    Text("Brightness", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ThemeMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = settings.themeMode == mode,
                                 onClick = { scope.launch { prefs.setThemeMode(mode) } },
                                 colors = glassChipColors(),
+                                modifier = Modifier.testTag("theme_mode_${mode.name}"),
                                 label = { Text(mode.name) }
                             )
                         }
@@ -769,6 +878,8 @@ fun SettingsScreen(
                     onValueChange = { pw = it },
                     label = { Text("Backup password") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors(),
                     visualTransformation = PasswordVisualTransformation()
                 )
             },
@@ -780,14 +891,95 @@ fun SettingsScreen(
                         transferBusy = true
                         scope.launch {
                             repo.importFromUri(Uri.parse(uriString), primaryVaultId, pw)
-                                .onSuccess { statusBanner = it }
-                                .onFailure { statusBanner = "Import failed: ${it.message}" }
+                                .onSuccess { publishStatus(it, isTransfer = true, isError = false) }
+                                .onFailure { publishStatus("Import failed: ${it.message}", isTransfer = true, isError = true) }
                             transferBusy = false
                         }
                     }
                 ) { Text("Import") }
             },
             dismissButton = { TextButton(onClick = { pendingImportUriString = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showPasteImportDialog) {
+        var rawText by remember { mutableStateOf("") }
+        var backupPw by remember { mutableStateOf("") }
+        var pasteError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showPasteImportDialog = false },
+            title = { Text("Paste CSV / JSON / Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = rawText,
+                        onValueChange = { rawText = it; pasteError = null },
+                        label = { Text("Paste exported CSV, JSON, or XML") },
+                        minLines = 4,
+                        maxLines = 8,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = backupPw,
+                        onValueChange = { backupPw = it; pasteError = null },
+                        label = { Text("Password (only for encrypted backups)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassTextFieldColors(),
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pasteError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !transferBusy,
+                    onClick = {
+                        if (rawText.isBlank()) {
+                            pasteError = "Paste CSV, JSON, or XML content first."
+                            return@TextButton
+                        }
+                        if (primaryVaultId.isEmpty()) {
+                            pasteError = "No target vault available."
+                            return@TextButton
+                        }
+                        transferBusy = true
+                        scope.launch {
+                            val bytes = rawText.encodeToByteArray()
+                            val parsed = ImportExportEngine.importAuto(
+                                rawBytes = bytes,
+                                targetVaultId = primaryVaultId,
+                                password = backupPw.takeIf { it.isNotEmpty() },
+                                fileName = null
+                            )
+                            parsed.fold(
+                                onSuccess = { res ->
+                                    val encJson = ImportExportEngine.exportJson(res.bundle)
+                                    val tempUri = android.net.Uri.fromFile(
+                                        java.io.File(context.cacheDir, "paste_import.json").apply { writeText(encJson) }
+                                    )
+                                    repo.importFromUri(tempUri, primaryVaultId)
+                                        .onSuccess {
+                                            showPasteImportDialog = false
+                                            publishStatus(it, isTransfer = true, isError = false)
+                                        }
+                                        .onFailure { pasteError = it.message ?: "Import failed" }
+                                },
+                                onFailure = { err ->
+                                    pasteError = err.message ?: "Unrecognized backup or CSV format"
+                                }
+                            )
+                            transferBusy = false
+                        }
+                    }
+                ) { Text("Import Text") }
+            },
+            dismissButton = { TextButton(onClick = { showPasteImportDialog = false }) { Text("Cancel") } }
         )
     }
 }

@@ -217,7 +217,14 @@ object ImportExportEngine {
             return ResolvedPayload(entry.first, stripBom(entry.second))
         }
         require(rawBytes.size <= MAX_TEXT_BYTES) { "Text file exceeds 25 MiB limit" }
-        val text = stripBom(rawBytes.decodeToString())
+        val decoded = when {
+            rawBytes.size >= 2 && rawBytes[0] == 0xFF.toByte() && rawBytes[1] == 0xFE.toByte() ->
+                String(rawBytes, 2, rawBytes.size - 2, Charsets.UTF_16LE)
+            rawBytes.size >= 2 && rawBytes[0] == 0xFE.toByte() && rawBytes[1] == 0xFF.toByte() ->
+                String(rawBytes, 2, rawBytes.size - 2, Charsets.UTF_16BE)
+            else -> rawBytes.decodeToString()
+        }
+        val text = stripBom(decoded)
         require(text.isNotBlank()) { "Selected file has no readable content" }
         return ResolvedPayload(fileName, text)
     }

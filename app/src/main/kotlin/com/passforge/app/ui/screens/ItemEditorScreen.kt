@@ -2,6 +2,8 @@ package com.passforge.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.ui.theme.GlassCard
 import com.passforge.app.ui.theme.ProtonViolet
+import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.alias.RelayAliasResult
@@ -247,6 +251,7 @@ fun ItemEditorScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
                 colors = glassTopAppBarColors(),
@@ -278,21 +283,28 @@ fun ItemEditorScreen(
                 onSelectFolder = { fId -> selectedFolderId = fId }
             )
 
+            val fieldColors = glassTextFieldColors()
+            val fieldShape = RoundedCornerShape(16.dp)
+
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("Title") },
                 singleLine = true,
+                shape = fieldShape,
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
             when (category) {
                 ItemCategory.Login -> {
-                    OutlinedTextField(value = loginEmail, onValueChange = { loginEmail = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = loginEmail, onValueChange = { loginEmail = it }, label = { Text("Email") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = loginUsername,
                         onValueChange = { loginUsername = it },
                         label = { Text("Username") },
+                        shape = fieldShape,
+                        colors = fieldColors,
                         trailingIcon = {
                             IconButton(onClick = { loginUsername = UsernameGenerator.generateUsername() }) {
                                 Icon(Icons.Default.AutoAwesome, "Generate Username")
@@ -305,6 +317,8 @@ fun ItemEditorScreen(
                         value = loginPassword,
                         onValueChange = { loginPassword = it },
                         label = { Text("Password") },
+                        shape = fieldShape,
+                        colors = fieldColors,
                         trailingIcon = {
                             IconButton(onClick = { loginPassword = PasswordGenerator.generateRandom(RandomPasswordOptions(length = 20)) }) {
                                 Icon(Icons.Default.AutoAwesome, "Generate Password")
@@ -313,9 +327,9 @@ fun ItemEditorScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(value = loginTotp, onValueChange = { loginTotp = it }, label = { Text("2FA Secret or otpauth:// URI") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = loginWebsites, onValueChange = { loginWebsites = it }, label = { Text("Websites (one per line)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = loginPackages, onValueChange = { loginPackages = it }, label = { Text("Android Package Names (comma-separated)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = loginTotp, onValueChange = { loginTotp = it }, label = { Text("2FA Secret or otpauth:// URI") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = loginWebsites, onValueChange = { loginWebsites = it }, label = { Text("Websites (one per line)") }, minLines = 2, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = loginPackages, onValueChange = { loginPackages = it }, label = { Text("Android Package Names (comma-separated)") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 }
 
                 ItemCategory.Alias -> {
@@ -354,11 +368,13 @@ fun ItemEditorScreen(
                     relayProvisionMsg?.let {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     }
-                    OutlinedTextField(value = aliasDomain, onValueChange = { aliasDomain = it }, label = { Text("Alias Domain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = aliasDomain, onValueChange = { aliasDomain = it }, label = { Text("Alias Domain") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = aliasEmail,
                         onValueChange = { aliasEmail = it },
                         label = { Text("Alias Email") },
+                        shape = fieldShape,
+                        colors = fieldColors,
                         trailingIcon = {
                             IconButton(onClick = { aliasEmail = UsernameGenerator.generateAliasEmail(title, aliasDomain) }) {
                                 Icon(Icons.Default.AutoAwesome, "Generate Alias")
@@ -367,7 +383,7 @@ fun ItemEditorScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(value = aliasForward, onValueChange = { aliasForward = it }, label = { Text("Forward To Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = aliasForward, onValueChange = { aliasForward = it }, label = { Text("Forward To Email") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = aliasEnabled, onCheckedChange = { aliasEnabled = it })
                         Text("Alias Active")
@@ -376,43 +392,43 @@ fun ItemEditorScreen(
 
                 ItemCategory.CreditCard -> {
                     EnumDropdown("Card Brand", CreditCardBrand.entries, cardBrand) { cardBrand = it }
-                    OutlinedTextField(value = cardHolder, onValueChange = { cardHolder = it }, label = { Text("Cardholder Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = cardNumber, onValueChange = { cardNumber = it }, label = { Text("Card Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = cardHolder, onValueChange = { cardHolder = it }, label = { Text("Cardholder Name") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = cardNumber, onValueChange = { cardNumber = it }, label = { Text("Card Number") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = cardExp, onValueChange = { cardExp = it }, label = { Text("MM/YY") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = cardCvv, onValueChange = { cardCvv = it }, label = { Text("CVV") }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = cardPin, onValueChange = { cardPin = it }, label = { Text("PIN") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = cardExp, onValueChange = { cardExp = it }, label = { Text("MM/YY") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = cardCvv, onValueChange = { cardCvv = it }, label = { Text("CVV") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = cardPin, onValueChange = { cardPin = it }, label = { Text("PIN") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
                     }
                 }
 
                 ItemCategory.Note -> {
-                    OutlinedTextField(value = noteBody, onValueChange = { noteBody = it }, label = { Text("Secure Note") }, minLines = 5, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = noteBody, onValueChange = { noteBody = it }, label = { Text("Secure Note") }, minLines = 5, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 }
 
                 ItemCategory.Identity -> {
-                    OutlinedTextField(value = idFullName, onValueChange = { idFullName = it }, label = { Text("Full Name") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idEmail, onValueChange = { idEmail = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idPhone, onValueChange = { idPhone = it }, label = { Text("Phone") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idBirthdate, onValueChange = { idBirthdate = it }, label = { Text("Birthdate") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idStreet, onValueChange = { idStreet = it }, label = { Text("Street Address") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idFullName, onValueChange = { idFullName = it }, label = { Text("Full Name") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idEmail, onValueChange = { idEmail = it }, label = { Text("Email") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idPhone, onValueChange = { idPhone = it }, label = { Text("Phone") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idBirthdate, onValueChange = { idBirthdate = it }, label = { Text("Birthdate") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idStreet, onValueChange = { idStreet = it }, label = { Text("Street Address") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = idCity, onValueChange = { idCity = it }, label = { Text("City") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = idState, onValueChange = { idState = it }, label = { Text("State") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = idCity, onValueChange = { idCity = it }, label = { Text("City") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = idState, onValueChange = { idState = it }, label = { Text("State") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = idZip, onValueChange = { idZip = it }, label = { Text("Postal Code") }, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = idCountry, onValueChange = { idCountry = it }, label = { Text("Country") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = idZip, onValueChange = { idZip = it }, label = { Text("Postal Code") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = idCountry, onValueChange = { idCountry = it }, label = { Text("Country") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(value = idSsn, onValueChange = { idSsn = it }, label = { Text("SSN / National ID") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idPassport, onValueChange = { idPassport = it }, label = { Text("Passport Number") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idCompany, onValueChange = { idCompany = it }, label = { Text("Company") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = idJob, onValueChange = { idJob = it }, label = { Text("Job Title") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idSsn, onValueChange = { idSsn = it }, label = { Text("SSN / National ID") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idPassport, onValueChange = { idPassport = it }, label = { Text("Passport Number") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idCompany, onValueChange = { idCompany = it }, label = { Text("Company") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = idJob, onValueChange = { idJob = it }, label = { Text("Job Title") }, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 }
 
                 ItemCategory.WifiNetwork -> {
-                    OutlinedTextField(value = wifiSsid, onValueChange = { wifiSsid = it }, label = { Text("SSID (Network Name)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = wifiSsid, onValueChange = { wifiSsid = it }, label = { Text("SSID (Network Name)") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     EnumDropdown("Security", WifiSecurityType.entries, wifiSec) { wifiSec = it }
-                    OutlinedTextField(value = wifiPass, onValueChange = { wifiPass = it }, label = { Text("Wi-Fi Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = wifiPass, onValueChange = { wifiPass = it }, label = { Text("Wi-Fi Password") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = wifiHidden, onCheckedChange = { wifiHidden = it })
                         Text("Hidden SSID")
@@ -433,10 +449,10 @@ fun ItemEditorScreen(
                         Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.padding(end = 8.dp))
                         Text("Generate ${sshType.name} Keypair")
                     }
-                    OutlinedTextField(value = sshFp, onValueChange = { sshFp = it }, label = { Text("Fingerprint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = sshPub, onValueChange = { sshPub = it }, label = { Text("Public Key") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = sshPriv, onValueChange = { sshPriv = it }, label = { Text("Private Key") }, minLines = 4, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = sshPass, onValueChange = { sshPass = it }, label = { Text("Key Passphrase (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sshFp, onValueChange = { sshFp = it }, label = { Text("Fingerprint") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sshPub, onValueChange = { sshPub = it }, label = { Text("Public Key") }, minLines = 2, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sshPriv, onValueChange = { sshPriv = it }, label = { Text("Private Key") }, minLines = 4, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sshPass, onValueChange = { sshPass = it }, label = { Text("Key Passphrase (optional)") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 }
 
                 ItemCategory.Custom -> Unit
@@ -451,6 +467,8 @@ fun ItemEditorScreen(
                 onValueChange = { note = it },
                 label = { Text("Extra Notes") },
                 minLines = 2,
+                shape = fieldShape,
+                colors = fieldColors,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -484,6 +502,8 @@ private fun VaultAndFolderPicker(
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Vault") },
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = vaultExpanded) },
                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
             )
@@ -500,6 +520,8 @@ private fun VaultAndFolderPicker(
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Folder") },
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = folderExpanded) },
                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
             )
@@ -528,6 +550,8 @@ private fun <T : Enum<T>> EnumDropdown(
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
+            shape = RoundedCornerShape(16.dp),
+            colors = glassTextFieldColors(),
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
         )
@@ -539,17 +563,14 @@ private fun <T : Enum<T>> EnumDropdown(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CustomFieldsEditor(fields: MutableList<CustomField>) {
     GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                 Text("Custom Fields", style = MaterialTheme.typography.titleSmall)
-                Row {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     CustomFieldType.entries.forEach { type ->
                         TextButton(onClick = {
                             fields.add(CustomField(id = UUID.randomUUID().toString(), label = type.name, type = type))
@@ -563,6 +584,8 @@ private fun CustomFieldsEditor(fields: MutableList<CustomField>) {
                         value = field.label,
                         onValueChange = { fields[idx] = field.copy(label = it) },
                         label = { Text("Label") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassTextFieldColors(),
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
@@ -570,6 +593,8 @@ private fun CustomFieldsEditor(fields: MutableList<CustomField>) {
                         value = field.textValue,
                         onValueChange = { fields[idx] = field.copy(textValue = it) },
                         label = { Text("Value (${field.type.name})") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = glassTextFieldColors(),
                         modifier = Modifier.weight(1.4f),
                         singleLine = true
                     )

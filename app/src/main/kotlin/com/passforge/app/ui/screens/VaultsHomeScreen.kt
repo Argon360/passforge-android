@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
@@ -210,7 +211,8 @@ fun VaultsHomeScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = if (isDark) Color(0xF0131024) else Color(0xF5F6F8FF)
+                drawerContainerColor = if (isDark) Color(0xF0131024) else Color(0xF5F6F8FF),
+                drawerContentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 Column(
                     modifier = Modifier
@@ -336,6 +338,7 @@ fun VaultsHomeScreen(
     ) {
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = {
                 TopAppBar(
                     colors = glassTopAppBarColors(),
@@ -403,6 +406,13 @@ fun VaultsHomeScreen(
                     onValueChange = { searchQuery = it },
                     placeholder = { Text("Search items, URLs, usernames...") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(26.dp),
                     colors = glassTextFieldColors(),
@@ -502,7 +512,8 @@ fun VaultsHomeScreen(
     if (showCreateItemSheet) {
         ModalBottomSheet(
             onDismissRequest = { showCreateItemSheet = false },
-            containerColor = if (isDark) Color(0xF0151228) else Color(0xF5F7F9FF)
+            containerColor = if (isDark) Color(0xF0151228) else Color(0xF5F7F9FF),
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(
                 modifier = Modifier
@@ -548,7 +559,9 @@ fun VaultsHomeScreen(
                     value = newVaultName,
                     onValueChange = { newVaultName = it },
                     label = { Text("Vault Name") },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors()
                 )
             },
             confirmButton = {
@@ -577,7 +590,9 @@ fun VaultsHomeScreen(
                     value = folderName,
                     onValueChange = { folderName = it },
                     label = { Text("Folder Name") },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors()
                 )
             },
             confirmButton = {

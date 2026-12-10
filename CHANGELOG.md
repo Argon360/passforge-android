@@ -2,6 +2,17 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.6] - 2026-12-10
+
+### Added
+- **Theme Studio in Settings:** Choose **UI Style** (`Liquid Glass`, `Android 18` Material Expressive, or `Clean`), **Color Theme** (`Aurora Violet`, `Material Hue 3` dynamic wallpaper colors, `Cobalt Ice`, `Emerald Jade`, `Crimson Ember`, `Obsidian Slate`), and **Brightness** (`Dark`, `Light`, `System`).
+- **Paste Backup / CSV / JSON Import:** Added a direct paste-import option alongside the system file picker in Settings.
+
+### Fixed
+- **Dark-on-Dark Text Contrast:** Fixed `LocalContentColor` defaulting to black inside transparent `Scaffold` containers by setting explicit foreground content colors in `PassForgeTheme`, every screen `Scaffold`, drawers, sheets, and `OutlinedTextField` colors.
+- **Import & Export Launchers:** Upgraded `androidx.fragment:fragment-ktx` to `1.8.6` to fix `Can only use lower 16 bits for requestCode` failures when launching Import/Export document pickers or file attachment pickers from `FragmentActivity`, preserved active tab state across external picker launches (`rememberSaveable`), surfaced import/export results immediately inline inside the Import card and via non-blocking top Snackbar banners, and added UTF-16 LE/BE BOM decoding support.
+- **Responsive Chip Wrapping:** Switched chip strips (`App Lock`, `Auto-lock`, `Clipboard`, `Theme Studio`, and Item Editor `Custom Fields`) to `FlowRow` so buttons and chips never clip or wrap awkwardly on compact screens.
+
 ## [1.0.5] - 2026-12-10
 
 ### Changed

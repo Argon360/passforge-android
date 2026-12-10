@@ -72,7 +72,10 @@ fun AuthScreen(
     onUnlockPin: (pin: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onUnlockBiometric: (onResult: (Result<Unit>) -> Unit) -> Unit
 ) {
-    Scaffold(containerColor = Color.Transparent) { pad ->
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) { pad ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -240,6 +243,8 @@ private fun SetupContent(
                 label = { Text("Private Git Repo HTTPS URL") },
                 placeholder = { Text("https://github.com/user/private-vault.git") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,6 +253,8 @@ private fun SetupContent(
                     onValueChange = { branch = it },
                     label = { Text("Branch") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors(),
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
@@ -255,6 +262,8 @@ private fun SetupContent(
                     onValueChange = { username = it },
                     label = { Text("Username") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors(),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -263,6 +272,8 @@ private fun SetupContent(
                 onValueChange = { token = it },
                 label = { Text("Personal Access Token (PAT)") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -271,6 +282,8 @@ private fun SetupContent(
                 onValueChange = { masterPw = it },
                 label = { Text("Vault Master Password") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )

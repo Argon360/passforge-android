@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -26,7 +27,10 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.ui.theme.LiquidGlassRoot
 import com.passforge.app.ui.theme.PassForgeTheme
+import com.passforge.app.ui.theme.glassTextFieldColors
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.VaultItem
 import kotlinx.coroutines.launch
@@ -49,44 +53,61 @@ class AutoSaveActivity : FragmentActivity() {
             val settings by app.preferences.settingsFlow.collectAsState(initial = com.passforge.app.data.PassForgeSettings())
             val scope = rememberCoroutineScope()
 
-            PassForgeTheme(themeMode = settings.themeMode) {
+            PassForgeTheme(
+                themeMode = settings.themeMode,
+                uiStyle = settings.uiStyle,
+                themePalette = settings.themePalette
+            ) {
                 var title by remember { mutableStateOf(domain.ifBlank { pkg.ifBlank { "Saved Login" } }) }
                 var username by remember { mutableStateOf(initialUser) }
                 var password by remember { mutableStateOf(initialPass) }
 
-                Scaffold(topBar = { TopAppBar(title = { Text("Save Login to PassForge") }) }) { pad ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(pad)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (authState !is VaultAuthState.Unlocked) {
-                            Text("Unlock PassForge first to save credentials.")
-                            Button(onClick = { finish() }) { Text("Close") }
-                        } else {
-                            val unlocked = authState as VaultAuthState.Unlocked
-                            val defaultVault = unlocked.vaults.firstOrNull { it.isPrimary } ?: unlocked.vaults.first()
-                            OutlinedTextField(
-                                value = title,
-                                onValueChange = { title = it },
-                                label = { Text("Title") },
-                                modifier = Modifier.fillMaxWidth()
+                LiquidGlassRoot {
+                    Scaffold(
+                        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
+                        topBar = {
+                            TopAppBar(
+                                title = { Text("Save Login to PassForge") },
+                                colors = glassTopAppBarColors()
                             )
-                            OutlinedTextField(
-                                value = username,
-                                onValueChange = { username = it },
-                                label = { Text("Email or Username") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = { password = it },
-                                label = { Text("Password") },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        }
+                    ) { pad ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(pad)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            if (authState !is VaultAuthState.Unlocked) {
+                                Text("Unlock PassForge first to save credentials.")
+                                Button(onClick = { finish() }) { Text("Close") }
+                            } else {
+                                val unlocked = authState as VaultAuthState.Unlocked
+                                val defaultVault = unlocked.vaults.firstOrNull { it.isPrimary } ?: unlocked.vaults.first()
+                                OutlinedTextField(
+                                    value = title,
+                                    onValueChange = { title = it },
+                                    label = { Text("Title") },
+                                    colors = glassTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = username,
+                                    onValueChange = { username = it },
+                                    label = { Text("Email or Username") },
+                                    colors = glassTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    label = { Text("Password") },
+                                    colors = glassTextFieldColors(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 OutlinedButton(
                                     onClick = { finish() },
                                     modifier = Modifier.weight(1f)
@@ -116,6 +137,7 @@ class AutoSaveActivity : FragmentActivity() {
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("Save") }
+                            }
                             }
                         }
                     }
