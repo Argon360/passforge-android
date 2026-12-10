@@ -60,6 +60,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +157,8 @@ fun SettingsScreen(
         }
         onShowMessage(message)
     }
+
+    val syncConflicts by repo.syncConflicts.collectAsState()
 
     var aliasDomain by remember(settings.aliasDefaultDomain) { mutableStateOf(settings.aliasDefaultDomain) }
     var relayProvider by remember(settings.aliasRelayProvider) { mutableStateOf(settings.aliasRelayProvider) }
@@ -449,6 +452,28 @@ fun SettingsScreen(
                             checked = settings.allowScreenshots,
                             onCheckedChange = { scope.launch { prefs.setAllowScreenshots(it) } }
                         )
+                        SettingsInsetDivider(startInset = 16.dp)
+                        SettingsSwitchRow(
+                            title = "Hide Screen in App Switcher",
+                            subtitle = "Cover unlocked secrets when app goes to background",
+                            checked = settings.coverRecentsBlur,
+                            onCheckedChange = { scope.launch { prefs.setCoverRecentsBlur(it) } }
+                        )
+                    }
+
+                    SettingsSectionHeader("Wipe Local Vault on Failed Unlocks")
+                    val wipeOptions = listOf(0 to "Off", 5 to "5", 10 to "10", 20 to "20")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        wipeOptions.forEachIndexed { index, (limit, label) ->
+                            SegmentedButton(
+                                selected = settings.wipeAfterFailedAttempts == limit,
+                                onClick = { scope.launch { prefs.setWipeAfterFailedAttempts(limit) } },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = wipeOptions.size),
+                                icon = {}
+                            ) {
+                                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
                 }
 
@@ -630,6 +655,12 @@ fun SettingsScreen(
                             onCheckedChange = { scope.launch { prefs.setAutoSyncEnabled(it) } }
                         )
                     }
+                    if (syncConflicts.isNotEmpty()) {
+                        GlassBanner(
+                            text = "${syncConflicts.size} concurrent sync conflict(s) pending resolution in Vaults.",
+                            accent = DangerRed
+                        )
+                    }
                     Text(
                         "Only AES-256-GCM encrypted envelopes and file chunks leave your device.",
                         style = MaterialTheme.typography.bodySmall,
@@ -797,6 +828,16 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                    }
+
+                    SettingsSectionHeader("Vault Rows")
+                    SettingsGroupCard {
+                        SettingsSwitchRow(
+                            title = "Show Installed App Icons",
+                            subtitle = "Display matching Android app icons on Login entries",
+                            checked = settings.showAppIcons,
+                            onCheckedChange = { scope.launch { prefs.setShowAppIcons(it) } }
+                        )
                     }
                 }
 

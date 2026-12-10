@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_login"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_input_add"
+        android:shortcutShortLabel="@string/shortcut_new_login">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.passforge.app"
+            android:targetClass="com.passforge.app.MainActivity">
+            <extra android:name="passforge_shortcut" android:value="new_login" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="generate_pw"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_rotate"
+        android:shortcutShortLabel="@string/shortcut_generate">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.passforge.app"
+            android:targetClass="com.passforge.app.MainActivity">
+            <extra android:name="passforge_shortcut" android:value="generate" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="totp_codes"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_lock_idle_lock"
+        android:shortcutShortLabel="@string/shortcut_authenticator">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.passforge.app"
+            android:targetClass="com.passforge.app.MainActivity">
+            <extra android:name="passforge_shortcut" android:value="authenticator" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="lock_vault"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_secure"
+        android:shortcutShortLabel="@string/shortcut_lock">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.passforge.app"
+            android:targetClass="com.passforge.app.MainActivity">
+            <extra android:name="passforge_shortcut" android:value="lock" />
+        </intent>
+    </shortcut>
+</shortcuts>

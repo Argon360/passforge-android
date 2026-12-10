@@ -205,6 +205,10 @@ class PassForgeAllButtonsUiTest {
         composeRule.onNodeWithText("Cancel").performClick()
         composeRule.onNodeWithText("5 min").performScrollTo().performClick()
         composeRule.onNodeWithText("1 min").performScrollTo().performClick()
+        composeRule.onNodeWithText("Hide Screen in App Switcher").performScrollTo().performClick()
+        composeRule.onNodeWithText("Hide Screen in App Switcher").performClick()
+        composeRule.onNodeWithText("5").performScrollTo().performClick()
+        composeRule.onNodeWithText("Off").performScrollTo().performClick()
         composeRule.onNodeWithContentDescription("Back").performClick()
 
         // 4c. Autofill & Clipboard sub-page
@@ -321,6 +325,8 @@ class PassForgeAllButtonsUiTest {
 
         composeRule.onNodeWithTag("ui_style_Android18").performScrollTo().performClick()
         composeRule.onNodeWithTag("theme_palette_MaterialHue3").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show Installed App Icons").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show Installed App Icons").performClick()
 
         // Verify imported items actually appear in Vaults list
         composeRule.onNodeWithText("Vaults").performClick()

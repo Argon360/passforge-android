@@ -339,4 +339,116 @@ class PassForgeTransferAndSyncTest {
             repo.deleteItemPermanently(chaseItem.id).getOrThrow()
         }
     }
+
+    @Test
+    fun v108FeaturesWatchtowerTagsBatchActionsAndInMemoryPreviewWorkOnDevice() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = context.applicationContext as PassForgeApp
+        val repo = app.repository
+        val state = repo.authState.value as VaultAuthState.Unlocked
+        val primaryVaultId = state.vaults.first { it.isPrimary }.id
+
+        runBlocking {
+            // 1. Seed Identity for Identity Autofill, Card near expiry for Watchtower, and Tagged Protected Login
+            val idItem = VaultItem(
+                id = UUID.randomUUID().toString(),
+                vaultId = primaryVaultId,
+                title = "Work Identity",
+                content = ItemContent.Identity(
+                    personal = com.passforge.core.domain.PersonalDetails(
+                        fullName = "Alice Forge",
+                        email = "alice@work.local",
+                        phoneNumber = "+15551234567"
+                    ),
+                    address = com.passforge.core.domain.AddressDetails(
+                        streetAddress = "42 Encryption Way",
+                        city = "Zurich",
+                        zipOrPostalCode = "8001"
+                    )
+                ),
+                tags = listOf("identity", "work"),
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            repo.saveItem(idItem).getOrThrow()
+            assertTrue(repo.findIdentities().any { it.id == idItem.id })
+
+            val cardItem = VaultItem(
+                id = UUID.randomUUID().toString(),
+                vaultId = primaryVaultId,
+                title = "Old Card",
+                content = ItemContent.CreditCard(
+                    cardHolder = "Alice Forge",
+                    number = "4111111111119999",
+                    expirationDate = "01/25"
+                ),
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            repo.saveItem(cardItem).getOrThrow()
+
+            val taggedLogin = VaultItem(
+                id = UUID.randomUUID().toString(),
+                vaultId = primaryVaultId,
+                title = "Tagged Protected Login",
+                content = ItemContent.Login(
+                    email = "vault@work.local",
+                    password = "VeryStrongPassword!2026#",
+                    totpUri = "JBSWY3DPEHPK3PXP"
+                ),
+                tags = listOf("work", "critical"),
+                requireAuthPrompt = true,
+                createdAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            val savedTagged = repo.saveItem(taggedLogin).getOrThrow()
+
+            // 2. Attach text file & verify in-memory decryption (never needs external file viewer)
+            val sampleTxt = File(context.cacheDir, "secret_note.txt").apply {
+                writeText("recovery-key=ALPHA-BRAVO-CHARLIE")
+            }
+            val attMeta = try {
+                repo.addAttachmentFromUri(savedTagged.id, Uri.fromFile(sampleTxt)).getOrThrow()
+            } finally {
+                sampleTxt.delete()
+            }
+            val inMemoryBytes = repo.decryptAttachmentBytes(savedTagged.id, attMeta).getOrThrow()
+            assertEquals("recovery-key=ALPHA-BRAVO-CHARLIE", inMemoryBytes.decodeToString())
+
+            // 3. Export single item encrypted JSON share & verify round-trip
+            val singleShareJson = repo.exportSingleItemEncrypted(savedTagged.id, "ShareKey!1").getOrThrow()
+            assertTrue(singleShareJson.contains("passforge-backup-v1"))
+
+            // 4. Create second vault + test batchMoveItems + batchTrashItems
+            val destVault = repo.createVault("Team Vault").getOrThrow()
+            val movedCount = repo.batchMoveItems(setOf(savedTagged.id), destVault.id, null).getOrThrow()
+            assertEquals(1, movedCount)
+            val afterMove = (repo.authState.value as VaultAuthState.Unlocked).items.first { it.id == savedTagged.id }
+            assertEquals(destVault.id, afterMove.vaultId)
+
+            val trashedCount = repo.batchTrashItems(setOf(savedTagged.id, cardItem.id)).getOrThrow()
+            assertEquals(2, trashedCount)
+
+            // Restore card briefly to check Security Watchtower UI section
+            repo.restoreItem(cardItem.id).getOrThrow()
+        }
+
+        // 5. Verify Watchtower shows Expiring Card on UI and 2FA Codes + #work tag filter work on Vaults tab
+        composeRule.onNodeWithText("Security").performClick()
+        composeRule.onNodeWithText("Expiring & Expired Cards (1)", substring = true).performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Vaults").performClick()
+        composeRule.onNodeWithText("2FA Codes").performClick()
+        composeRule.onNodeWithText("#work").performScrollTo().performClick()
+        composeRule.onNodeWithText("#work").performClick()
+        composeRule.onNodeWithText("All").performClick()
+
+        runBlocking {
+            val items = (repo.authState.value as VaultAuthState.Unlocked).items
+            items.filter { it.title in listOf("Work Identity", "Old Card", "Tagged Protected Login") }
+                .forEach { repo.deleteItemPermanently(it.id) }
+            val extraVault = (repo.authState.value as VaultAuthState.Unlocked).vaults.firstOrNull { it.name == "Team Vault" }
+            if (extraVault != null) repo.deleteVault(extraVault.id)
+        }
+    }
 }

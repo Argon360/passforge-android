@@ -1,5 +1,6 @@
 package com.passforge.app
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.WindowManager
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Lock
@@ -36,13 +39,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.passforge.app.clipboard.ClipboardHelper
 import com.passforge.app.data.PassForgeSettings
 import com.passforge.app.data.ThemeMode
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.security.KeystoreHelper
 import com.passforge.app.ui.screens.AuthScreen
 import com.passforge.app.ui.screens.GeneratorScreen
 import com.passforge.app.ui.screens.ItemDetailScreen
@@ -71,6 +79,7 @@ private sealed interface AppRoute {
 class MainActivity : FragmentActivity() {
 
     private val app by lazy { application as PassForgeApp }
+    private var pendingShortcutAction by mutableStateOf<String?>(null)
 
     override fun onStart() {
         super.onStart()
@@ -86,16 +95,44 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingShortcutAction = intent.getStringExtra("passforge_shortcut")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingShortcutAction = intent?.getStringExtra("passforge_shortcut")
 
         setContent {
             val authState by app.repository.authState.collectAsState()
             val breachCounts by app.repository.breachCounts.collectAsState()
+            val syncConflicts by app.repository.syncConflicts.collectAsState()
             val settings by app.preferences.settingsFlow.collectAsState(initial = PassForgeSettings())
             val scope = rememberCoroutineScope()
             val snackbarHostState = remember { SnackbarHostState() }
+            var showPrivacyCover by remember { mutableStateOf(false) }
+
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, settings.coverRecentsBlur) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_PAUSE -> {
+                            if (!isFinishing && !isDestroyed && settings.coverRecentsBlur) {
+                                showPrivacyCover = true
+                            }
+                        }
+                        Lifecycle.Event.ON_RESUME, Lifecycle.Event.ON_DESTROY -> {
+                            showPrivacyCover = false
+                        }
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             LaunchedEffect(settings.allowScreenshots) {
                 if (settings.allowScreenshots) {
@@ -163,6 +200,34 @@ class MainActivity : FragmentActivity() {
                 var route by remember { mutableStateOf<AppRoute>(AppRoute.MainTabs) }
                 var isPushingGit by remember { mutableStateOf(false) }
                 var hideDockForModal by remember { mutableStateOf(false) }
+                var authenticatorTrigger by remember { mutableIntStateOf(0) }
+
+                LaunchedEffect(pendingShortcutAction, authState) {
+                    val act = pendingShortcutAction
+                    val unlockedState = authState as? VaultAuthState.Unlocked
+                    if (act != null && unlockedState != null) {
+                        pendingShortcutAction = null
+                        when (act) {
+                            "generate" -> {
+                                route = AppRoute.MainTabs
+                                currentTab = 2
+                            }
+                            "authenticator" -> {
+                                route = AppRoute.MainTabs
+                                currentTab = 0
+                                authenticatorTrigger++
+                            }
+                            "new_login" -> {
+                                val targetVaultId = unlockedState.vaults.firstOrNull { it.isPrimary }?.id
+                                    ?: unlockedState.vaults.firstOrNull()?.id.orEmpty()
+                                if (targetVaultId.isNotEmpty()) {
+                                    route = AppRoute.ItemEditor(null, ItemCategory.Login, targetVaultId, null)
+                                }
+                            }
+                            "lock" -> app.repository.lockVault()
+                        }
+                    }
+                }
 
                 LaunchedEffect(currentTab, route) {
                     snackbarHostState.currentSnackbarData?.dismiss()
@@ -204,6 +269,15 @@ class MainActivity : FragmentActivity() {
                                 onSelect = { currentTab = it }
                             )
                         }
+                        val coverBg = MaterialTheme.colorScheme.background
+                        val coverActive = showPrivacyCover && authState is VaultAuthState.Unlocked
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawBehind {
+                                    if (coverActive) drawRect(coverBg)
+                                }
+                        )
                     }
                 ) {
                     when (val s = authState) {
@@ -228,6 +302,26 @@ class MainActivity : FragmentActivity() {
                                                 onCopyQuickSecret = { label, value -> copyWithToast(label, value, true) },
                                                 onLockApp = { scope.launch { app.repository.lock() } },
                                                 isSyncingGit = isPushingGit,
+                                                showAppIcons = settings.showAppIcons,
+                                                authenticatorShortcutTrigger = authenticatorTrigger,
+                                                syncConflicts = syncConflicts,
+                                                onResolveConflict = { itemId, decision ->
+                                                    scope.launch { app.repository.resolveSyncConflict(itemId, decision) }
+                                                },
+                                                onBatchTrash = { ids ->
+                                                    scope.launch {
+                                                        app.repository.batchTrashItems(ids).onSuccess { count ->
+                                                            showFeedback("Moved $count item(s) to Trash")
+                                                        }
+                                                    }
+                                                },
+                                                onBatchMove = { ids, vId, fId ->
+                                                    scope.launch {
+                                                        app.repository.batchMoveItems(ids, vId, fId).onSuccess { count ->
+                                                            showFeedback("Moved $count item(s)")
+                                                        }
+                                                    }
+                                                },
                                                 onModalOverlayChanged = { hideDockForModal = it },
                                                 onPushToRepo = {
                                                     if (!isPushingGit) {
@@ -324,6 +418,21 @@ class MainActivity : FragmentActivity() {
                                         onCopy = ::copyWithToast,
                                         onAddAttachment = { uri -> app.repository.addAttachmentFromUri(item.id, uri) },
                                         onDecryptAttachment = { meta -> app.repository.decryptAttachmentToCache(item.id, meta) },
+                                        onDecryptAttachmentBytes = { meta -> app.repository.decryptAttachmentBytes(item.id, meta) },
+                                        onExportEncryptedItem = { pw -> app.repository.exportSingleItemEncrypted(item.id, pw) },
+                                        onAuthenticateSensitiveItem = { onOk, onErr ->
+                                            if (KeystoreHelper.isBiometricAvailable(this)) {
+                                                KeystoreHelper.promptBiometric(
+                                                    activity = this,
+                                                    title = "Unlock Protected Item",
+                                                    subtitle = item.title,
+                                                    onSuccess = onOk,
+                                                    onError = onErr
+                                                )
+                                            } else {
+                                                onOk()
+                                            }
+                                        },
                                         onToggleExclusion = { excl ->
                                             scope.launch { app.repository.toggleSecurityExclusion(item.id, excl) }
                                         },

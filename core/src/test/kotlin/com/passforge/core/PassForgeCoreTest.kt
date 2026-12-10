@@ -31,6 +31,7 @@ import com.passforge.core.security.SecurityAnalyzer
 import com.passforge.core.sync.EncryptedSyncSnapshot
 import com.passforge.core.sync.GitSyncConfig
 import com.passforge.core.sync.GitSyncEngine
+import com.passforge.core.totp.Base32Codec
 import com.passforge.core.totp.TotpAlgorithm
 import com.passforge.core.totp.TotpEngine
 import com.passforge.core.totp.TotpSpec
@@ -802,5 +803,108 @@ class PassForgeCoreTest {
         }
         val unreachable = SecurityAnalyzer.checkPasswordPwnedCount(testPw, "http://127.0.0.1:1/range")
         assertTrue(unreachable.isFailure)
+    }
+
+    @Test
+    fun `google authenticator migration decoder watchtower single item share and conflict detection`() {
+        // 1. Build a real otpauth-migration protobuf payload:
+        // field 1 (OtpParameters): secret="Hello!" (Base32 JBSWY3DPEBLW64TMMQ), name="alice@acme.io", issuer="Acme", alg=1(SHA1), digits=1(6), type=2(TOTP)
+        val secretBytes = "HelloWorld!".encodeToByteArray()
+        val expectedB32 = Base32Codec.encode(secretBytes)
+        val paramBytes = ByteArrayOutputStream().apply {
+            fun writeLenField(fieldNo: Int, data: ByteArray) {
+                write((fieldNo shl 3) or 2)
+                write(data.size)
+                write(data)
+            }
+            fun writeVarintField(fieldNo: Int, value: Int) {
+                write((fieldNo shl 3) or 0)
+                write(value)
+            }
+            writeLenField(1, secretBytes)
+            writeLenField(2, "alice@acme.io".encodeToByteArray())
+            writeLenField(3, "Acme".encodeToByteArray())
+            writeVarintField(4, 1) // SHA1
+            writeVarintField(5, 1) // 6 digits
+            writeVarintField(6, 2) // TOTP
+        }.toByteArray()
+        val payloadBytes = ByteArrayOutputStream().apply {
+            write((1 shl 3) or 2)
+            write(paramBytes.size)
+            write(paramBytes)
+        }.toByteArray()
+        val b64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(payloadBytes)
+        val decodedEntries = TotpEngine.parseOtpAuthOrMigration("otpauth-migration://offline?data=$b64").getOrThrow()
+        assertEquals(1, decodedEntries.size)
+        assertEquals(expectedB32, decodedEntries.single().secretBase32)
+        assertEquals("Acme", decodedEntries.single().issuer)
+        assertEquals(TotpAlgorithm.SHA1, decodedEntries.single().algorithm)
+
+        // 2. Watchtower: expiring card, expiring date field, stale password
+        val fixedNow = 1_796_000_000_000L // ~Nov 2026 UTC
+        val vault = Vault("v1", "Personal", isPrimary = true, createdAt = 1L, updatedAt = 1L)
+        val expiredCard = VaultItem(
+            id = "c1",
+            vaultId = "v1",
+            title = "Expired Card",
+            content = ItemContent.CreditCard(cardHolder = "Alice", number = "4111111111111111", expirationDate = "01/25"),
+            createdAt = fixedNow,
+            updatedAt = fixedNow
+        )
+        val dueNote = VaultItem(
+            id = "d1",
+            vaultId = "v1",
+            title = "API Token",
+            content = ItemContent.Note(
+                text = "prod key",
+                customFields = listOf(CustomField("cf1", "Expires", CustomFieldType.Date, dateEpochMillis = fixedNow + 5L * 86_400_000L))
+            ),
+            createdAt = fixedNow,
+            updatedAt = fixedNow
+        )
+        val staleLogin = VaultItem(
+            id = "s1",
+            vaultId = "v1",
+            title = "Legacy Portal",
+            content = ItemContent.Login(email = "u@old.io", password = "V!ryStr0ngP@ssword#2025!"),
+            tags = listOf("work", "infra"),
+            requireAuthPrompt = true,
+            createdAt = fixedNow - 220L * 86_400_000L,
+            updatedAt = fixedNow - 220L * 86_400_000L
+        )
+        val watchReport = SecurityAnalyzer.analyze(listOf(expiredCard, dueNote, staleLogin), nowMillis = fixedNow)
+        assertEquals(1, watchReport.expiringCards.size)
+        assertEquals(1, watchReport.expiringDates.size)
+        assertEquals(1, watchReport.stalePasswords.size)
+
+        // 3. Single-item encrypted share round-trip preserves tags and requireAuthPrompt
+        val singleEnc = ImportExportEngine.exportSingleItemEncrypted(vault, staleLogin, "SharePass!1".toCharArray())
+        val sharedBundle = ImportExportEngine.importEncrypted(singleEnc, "SharePass!1".toCharArray()).getOrThrow()
+        assertEquals(1, sharedBundle.items.size)
+        assertEquals(listOf("work", "infra"), sharedBundle.items.single().tags)
+        assertTrue(sharedBundle.items.single().requireAuthPrompt)
+
+        // 4. Sync conflict detection triggers when both local and remote edited after lastSyncAt
+        val (manifest, rk) = VaultCrypto.initializeVaultSystem("Master!123".toCharArray())
+        val (vEnv, vKey) = VaultCrypto.encryptVault(rk, vault)
+        val localMod = VaultCrypto.encryptItem(vKey, staleLogin.copy(updatedAt = 2_000L)).first
+        val remoteMod = VaultCrypto.encryptItem(vKey, staleLogin.copy(title = "Remote Edit", updatedAt = 2_100L)).first
+        val conflicts = GitSyncEngine.detectItemConflicts(
+            local = EncryptedSyncSnapshot(
+                manifest,
+                listOf(vEnv),
+                emptyList(),
+                listOf(localMod)
+            ),
+            remote = EncryptedSyncSnapshot(
+                manifest,
+                listOf(vEnv),
+                emptyList(),
+                listOf(remoteMod)
+            ),
+            lastSyncAt = 1_000L
+        )
+        assertEquals(1, conflicts.size)
+        assertEquals(staleLogin.id, conflicts.single().itemId)
     }
 }

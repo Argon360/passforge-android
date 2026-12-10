@@ -8,6 +8,7 @@ import com.passforge.core.alias.EmailAliasRelayEngine
 import com.passforge.core.alias.RelayAliasResult
 import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.crypto.EncryptionKey
+import com.passforge.core.crypto.EncryptedItemEnvelope
 import com.passforge.core.crypto.VaultCrypto
 import com.passforge.core.crypto.VaultManifest
 import com.passforge.core.domain.AttachmentMeta
@@ -60,6 +61,21 @@ sealed interface VaultAuthState {
     ) : VaultAuthState
 }
 
+enum class ConflictDecision {
+    KeepLocal,
+    KeepRemote,
+    KeepBoth
+}
+
+data class ResolvedSyncConflict(
+    val itemId: String,
+    val title: String,
+    val localEnvelope: EncryptedItemEnvelope,
+    val remoteEnvelope: EncryptedItemEnvelope,
+    val localItem: VaultItem?,
+    val remoteItem: VaultItem?
+)
+
 class VaultRepository(
     private val context: Context,
     val db: EncryptedVaultDatabase,
@@ -70,6 +86,9 @@ class VaultRepository(
 
     private val _breachCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val breachCounts: StateFlow<Map<String, Int>> = _breachCounts.asStateFlow()
+
+    private val _syncConflicts = MutableStateFlow<List<ResolvedSyncConflict>>(emptyList())
+    val syncConflicts: StateFlow<List<ResolvedSyncConflict>> = _syncConflicts.asStateFlow()
 
     private var rootKey: EncryptionKey? = null
     private val vaultKeys = mutableMapOf<String, EncryptionKey>()
@@ -195,10 +214,21 @@ class VaultRepository(
             stateMutex.withLock {
                 val manifest = db.getManifest() ?: error("Vault is not initialized")
                 val settings = prefs.settingsFlow.first()
-                if (settings.hasExtraPassword) {
-                    require(prefs.verifyExtraPassword(extraPassword)) { "Incorrect extra password" }
+                val now = System.currentTimeMillis()
+                if (settings.unlockLockoutUntilMillis > now) {
+                    val waitSec = ((settings.unlockLockoutUntilMillis - now + 999) / 1000).coerceAtLeast(1)
+                    error("Too many failed attempts. Wait ${waitSec}s before retrying.")
                 }
-                val unlocked = VaultCrypto.unlockRootKey(masterPassword.toCharArray(), manifest)
+                val unlocked = runCatching {
+                    if (settings.hasExtraPassword) {
+                        require(prefs.verifyExtraPassword(extraPassword)) { "Incorrect extra password" }
+                    }
+                    VaultCrypto.unlockRootKey(masterPassword.toCharArray(), manifest)
+                }.getOrElse { err ->
+                    handleFailedUnlockAttemptLocked(settings, now)
+                    throw err
+                }
+                prefs.resetFailedUnlockAttempts()
                 prefs.setSealedRootKey(unlocked.bytes())
                 loadUnlockedWithRootKey(unlocked)
             }
@@ -209,7 +239,17 @@ class VaultRepository(
     suspend fun unlockWithPin(pin: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             stateMutex.withLock {
-                require(prefs.verifyPin(pin)) { "Incorrect PIN code" }
+                val settings = prefs.settingsFlow.first()
+                val now = System.currentTimeMillis()
+                if (settings.unlockLockoutUntilMillis > now) {
+                    val waitSec = ((settings.unlockLockoutUntilMillis - now + 999) / 1000).coerceAtLeast(1)
+                    error("Too many failed attempts. Wait ${waitSec}s before retrying.")
+                }
+                if (!prefs.verifyPin(pin)) {
+                    handleFailedUnlockAttemptLocked(settings, now)
+                    error("Incorrect PIN code")
+                }
+                prefs.resetFailedUnlockAttempts()
                 val raw = prefs.unsealRootKey() ?: error("Biometric/PIN key unavailable. Use Master Password.")
                 loadUnlockedWithRootKey(EncryptionKey(raw))
             }
@@ -217,14 +257,40 @@ class VaultRepository(
         }
     }
 
+    private suspend fun handleFailedUnlockAttemptLocked(settings: PassForgeSettings, now: Long) {
+        val (attempts, _) = prefs.recordFailedUnlockAttempt(now)
+        val wipeLimit = settings.wipeAfterFailedAttempts
+        if (wipeLimit > 0 && attempts >= wipeLimit) {
+            wipeVaultDataLocked()
+            error("Max failed attempts ($wipeLimit) reached — local vault wiped.")
+        }
+    }
+
+    private suspend fun wipeVaultDataLocked() {
+        clearSensitiveKeys()
+        db.wipeAll()
+        prefs.setSealedRootKey(null)
+        prefs.clearPin()
+        prefs.setExtraPassword(null)
+        prefs.resetFailedUnlockAttempts()
+        _syncConflicts.value = emptyList()
+        _breachCounts.value = emptyMap()
+        _authState.value = VaultAuthState.NeedsSetup
+    }
+
     suspend fun unlockWithBiometricSuccess(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             stateMutex.withLock {
                 val raw = prefs.unsealRootKey() ?: error("Keystore key unavailable. Use Master Password.")
+                prefs.resetFailedUnlockAttempts()
                 loadUnlockedWithRootKey(EncryptionKey(raw))
             }
             scheduleAutoSync()
         }
+    }
+
+    fun lockVault() {
+        syncScope.launch { lock() }
     }
 
     suspend fun lock() = withContext(Dispatchers.IO) {
@@ -562,22 +628,82 @@ class VaultRepository(
     suspend fun decryptAttachmentToCache(itemId: String, meta: AttachmentMeta): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val plainBytes = decryptAttachmentBytes(itemId, meta).getOrThrow()
+                val cacheDir = File(context.cacheDir, "attachments").apply { mkdirs() }
+                val safeName = meta.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val outFile = File(cacheDir, "${meta.id}_$safeName")
+                outFile.writeBytes(plainBytes)
+                outFile
+            }
+        }
+
+    suspend fun decryptAttachmentBytes(itemId: String, meta: AttachmentMeta): Result<ByteArray> =
+        withContext(Dispatchers.IO) {
+            runCatching {
                 val (iKey, chunks) = stateMutex.withLock {
                     val key = itemKeys[itemId] ?: error("Item key unavailable")
                     val data = db.loadAttachmentChunks(meta.id)
                     require(data.isNotEmpty()) { "Attachment data missing locally" }
                     EncryptionKey(key.bytes()) to data
                 }
-                val plainBytes = try {
+                try {
                     VaultCrypto.decryptAttachmentBytes(iKey, meta, chunks)
                 } finally {
                     iKey.clear()
                 }
-                val cacheDir = File(context.cacheDir, "attachments").apply { mkdirs() }
-                val safeName = meta.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                val outFile = File(cacheDir, "${meta.id}_$safeName")
-                outFile.writeBytes(plainBytes)
-                outFile
+            }
+        }
+
+    suspend fun batchTrashItems(itemIds: Set<String>): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val now = System.currentTimeMillis()
+                var count = 0
+                state.items.filter { it.id in itemIds && !it.isTrashed }.forEach { item ->
+                    saveItemLocked(item.copy(isTrashed = true, trashedAt = now), triggerRefreshAndSync = false)
+                    count++
+                }
+                refreshUnlockedState()
+                scheduleAutoSync()
+                count
+            }
+        }
+    }
+
+    suspend fun batchMoveItems(
+        itemIds: Set<String>,
+        targetVaultId: String,
+        targetFolderId: String?
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            stateMutex.withLock {
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                var count = 0
+                state.items.filter { it.id in itemIds }.forEach { item ->
+                    saveItemLocked(
+                        item.copy(vaultId = targetVaultId, folderId = targetFolderId),
+                        triggerRefreshAndSync = false
+                    )
+                    count++
+                }
+                refreshUnlockedState()
+                scheduleAutoSync()
+                count
+            }
+        }
+    }
+
+    suspend fun exportSingleItemEncrypted(itemId: String, backupPassword: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(backupPassword.length >= 4) { "Backup password must be at least 4 characters" }
+                val state = _authState.value as? VaultAuthState.Unlocked ?: error("Locked")
+                val item = state.items.firstOrNull { it.id == itemId } ?: error("Item not found")
+                val vault = state.vaults.firstOrNull { it.id == item.vaultId }
+                    ?: state.vaults.firstOrNull()
+                    ?: error("Vault not found")
+                ImportExportEngine.exportSingleItemEncrypted(vault, item, backupPassword.toCharArray())
             }
         }
 
@@ -637,21 +763,40 @@ class VaultRepository(
                         attachmentChunks = db.loadAllAttachmentChunks()
                     )
                 }
+                val settings = prefs.settingsFlow.first()
                 val result = GitSyncEngine.syncWithRemote(
                     repoDir = db.gitRepoDir(),
                     localSnapshot = localSnapshot,
-                    config = config
+                    config = config,
+                    lastSyncAt = settings.lastGitSyncAt
                 ).getOrThrow()
 
                 stateMutex.withLock {
                     persistSnapshotToDb(result.mergedSnapshot)
+                    if (result.conflicts.isNotEmpty()) {
+                        _syncConflicts.value = result.conflicts.mapNotNull { rec ->
+                            val localItem = decryptEnvelopeForPreview(rec.localEnvelope)
+                            val remoteItem = decryptEnvelopeForPreview(rec.remoteEnvelope)
+                            ResolvedSyncConflict(
+                                itemId = rec.itemId,
+                                title = (remoteItem ?: localItem)?.title ?: "Encrypted Item",
+                                localEnvelope = rec.localEnvelope,
+                                remoteEnvelope = rec.remoteEnvelope,
+                                localItem = localItem,
+                                remoteItem = remoteItem
+                            )
+                        }
+                    }
                     if (rootKey != null) refreshUnlockedState()
                 }
                 val activeCount = result.mergedSnapshot.items.count { !it.deleted }
+                val conflictNote = if (result.conflicts.isNotEmpty()) {
+                    " • ${result.conflicts.size} conflict(s) to review"
+                } else ""
                 val msg = if (result.pushedFiles > 0) {
-                    "Pushed ${result.pushedFiles} encrypted files ($activeCount items)"
+                    "Pushed ${result.pushedFiles} encrypted files ($activeCount items)$conflictNote"
                 } else {
-                    "Private repo up to date ($activeCount items)"
+                    "Private repo up to date ($activeCount items)$conflictNote"
                 }
                 prefs.recordGitSyncStatus(System.currentTimeMillis(), msg)
                 msg
@@ -660,6 +805,50 @@ class VaultRepository(
             }
         }
     }
+
+    private fun decryptEnvelopeForPreview(env: EncryptedItemEnvelope): VaultItem? {
+        val parentKey = env.folderId?.let { folderKeys[it] } ?: vaultKeys[env.vaultId] ?: return null
+        return runCatching { VaultCrypto.decryptItem(parentKey, env).first }.getOrNull()
+    }
+
+    suspend fun resolveSyncConflict(itemId: String, decision: ConflictDecision): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val conflict = _syncConflicts.value.firstOrNull { it.itemId == itemId } ?: return@runCatching
+                stateMutex.withLock {
+                    when (decision) {
+                        ConflictDecision.KeepLocal -> {
+                            conflict.localItem?.let {
+                                saveItemLocked(it.copy(updatedAt = System.currentTimeMillis()), triggerRefreshAndSync = false)
+                            } ?: db.upsertItem(conflict.localEnvelope.copy(updatedAt = System.currentTimeMillis()))
+                        }
+                        ConflictDecision.KeepRemote -> {
+                            conflict.remoteItem?.let {
+                                saveItemLocked(it.copy(updatedAt = System.currentTimeMillis()), triggerRefreshAndSync = false)
+                            } ?: db.upsertItem(conflict.remoteEnvelope.copy(updatedAt = System.currentTimeMillis()))
+                        }
+                        ConflictDecision.KeepBoth -> {
+                            conflict.remoteItem?.let {
+                                saveItemLocked(it.copy(updatedAt = System.currentTimeMillis()), triggerRefreshAndSync = false)
+                            }
+                            conflict.localItem?.let { local ->
+                                val duplicate = local.copy(
+                                    id = UUID.randomUUID().toString(),
+                                    title = "${local.title} (Local copy)",
+                                    revision = 1L,
+                                    revisions = emptyList(),
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                                saveItemLocked(duplicate, triggerRefreshAndSync = false)
+                            }
+                        }
+                    }
+                    _syncConflicts.value = _syncConflicts.value.filterNot { it.itemId == itemId }
+                    refreshUnlockedState()
+                    scheduleAutoSync()
+                }
+            }
+        }
 
     private fun persistSnapshotToDb(snapshot: EncryptedSyncSnapshot) {
         db.saveManifest(snapshot.manifest)
@@ -934,6 +1123,11 @@ class VaultRepository(
     fun findCreditCards(): List<VaultItem> {
         val state = _authState.value as? VaultAuthState.Unlocked ?: return emptyList()
         return state.items.filter { !it.isTrashed && it.content is ItemContent.CreditCard }
+    }
+
+    fun findIdentities(): List<VaultItem> {
+        val state = _authState.value as? VaultAuthState.Unlocked ?: return emptyList()
+        return state.items.filter { !it.isTrashed && it.content is ItemContent.Identity }
     }
 
     fun findPasskeyMatches(rpId: String, allowedCredentialIds: Set<String> = emptySet()): List<Pair<VaultItem, com.passforge.core.domain.PasskeyRecord>> {

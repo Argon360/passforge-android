@@ -252,7 +252,8 @@ data class ItemRevisionSnapshot(
     val title: String,
     val note: String,
     val content: ItemContent,
-    val modifiedAt: Long
+    val modifiedAt: Long,
+    val tags: List<String> = emptyList()
 )
 
 @Serializable
@@ -263,6 +264,8 @@ data class VaultItem(
     val title: String,
     val note: String = "",
     val content: ItemContent,
+    val tags: List<String> = emptyList(),
+    val requireAuthPrompt: Boolean = false,
     val isPinned: Boolean = false,
     val isTrashed: Boolean = false,
     val trashedAt: Long? = null,

@@ -114,6 +114,20 @@ object ImportExportEngine {
     fun exportJson(bundle: PlainBackupBundle): String =
         PassForgeJson.encodeToString(PlainBackupBundle.serializer(), bundle)
 
+    fun exportSingleItemEncrypted(
+        vault: Vault,
+        item: VaultItem,
+        backupPassword: CharArray
+    ): String {
+        val bundle = PlainBackupBundle(
+            exportedAt = System.currentTimeMillis(),
+            vaults = listOf(vault),
+            folders = emptyList(),
+            items = listOf(item)
+        )
+        return exportEncrypted(bundle, backupPassword)
+    }
+
     fun importEncrypted(
         fileContent: String,
         backupPassword: CharArray

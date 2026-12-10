@@ -74,7 +74,12 @@ data class PassForgeSettings(
     val aliasRelayZoneOrDomain: String = "",
     val aliasRelayForwardTo: String = "",
     val hasAliasRelayToken: Boolean = false,
-    val sealedRootKeyBase64: String? = null
+    val sealedRootKeyBase64: String? = null,
+    val wipeAfterFailedAttempts: Int = 0,
+    val failedUnlockAttempts: Int = 0,
+    val unlockLockoutUntilMillis: Long = 0L,
+    val showAppIcons: Boolean = true,
+    val coverRecentsBlur: Boolean = true
 )
 
 class AppPreferences(private val context: Context) {
@@ -107,6 +112,11 @@ class AppPreferences(private val context: Context) {
         val ALIAS_RELAY_TOKEN_SEALED = stringPreferencesKey("alias_relay_token_sealed")
         val SEALED_ROOT_KEY = stringPreferencesKey("sealed_root_key")
         val LAST_UNLOCK_AT = longPreferencesKey("last_unlock_at")
+        val WIPE_FAILED_ATTEMPTS = intPreferencesKey("wipe_failed_attempts")
+        val FAILED_UNLOCK_ATTEMPTS = intPreferencesKey("failed_unlock_attempts")
+        val UNLOCK_LOCKOUT_UNTIL = longPreferencesKey("unlock_lockout_until")
+        val SHOW_APP_ICONS = booleanPreferencesKey("show_app_icons")
+        val COVER_RECENTS_BLUR = booleanPreferencesKey("cover_recents_blur")
     }
 
     val settingsFlow: Flow<PassForgeSettings> = context.dataStore.data.map { prefs ->
@@ -141,7 +151,12 @@ class AppPreferences(private val context: Context) {
             aliasRelayZoneOrDomain = prefs[Keys.ALIAS_RELAY_ZONE].orEmpty(),
             aliasRelayForwardTo = prefs[Keys.ALIAS_RELAY_FORWARD_TO].orEmpty(),
             hasAliasRelayToken = !prefs[Keys.ALIAS_RELAY_TOKEN_SEALED].isNullOrBlank(),
-            sealedRootKeyBase64 = prefs[Keys.SEALED_ROOT_KEY]
+            sealedRootKeyBase64 = prefs[Keys.SEALED_ROOT_KEY],
+            wipeAfterFailedAttempts = prefs[Keys.WIPE_FAILED_ATTEMPTS] ?: 0,
+            failedUnlockAttempts = prefs[Keys.FAILED_UNLOCK_ATTEMPTS] ?: 0,
+            unlockLockoutUntilMillis = prefs[Keys.UNLOCK_LOCKOUT_UNTIL] ?: 0L,
+            showAppIcons = prefs[Keys.SHOW_APP_ICONS] ?: true,
+            coverRecentsBlur = prefs[Keys.COVER_RECENTS_BLUR] ?: true
         )
     }
 
@@ -324,6 +339,43 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoSyncEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun setWipeAfterFailedAttempts(limit: Int) {
+        context.dataStore.edit { it[Keys.WIPE_FAILED_ATTEMPTS] = limit.coerceAtLeast(0) }
+    }
+
+    suspend fun setShowAppIcons(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_APP_ICONS] = enabled }
+    }
+
+    suspend fun setCoverRecentsBlur(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.COVER_RECENTS_BLUR] = enabled }
+    }
+
+    suspend fun recordFailedUnlockAttempt(nowMillis: Long = System.currentTimeMillis()): Pair<Int, Long> {
+        var newCount = 0
+        var lockoutUntil = 0L
+        context.dataStore.edit { prefs ->
+            newCount = (prefs[Keys.FAILED_UNLOCK_ATTEMPTS] ?: 0) + 1
+            prefs[Keys.FAILED_UNLOCK_ATTEMPTS] = newCount
+            val backoffSec = when {
+                newCount >= 8 -> 60L
+                newCount >= 5 -> 30L
+                newCount >= 3 -> 10L
+                else -> 0L
+            }
+            lockoutUntil = if (backoffSec > 0) nowMillis + backoffSec * 1000L else 0L
+            prefs[Keys.UNLOCK_LOCKOUT_UNTIL] = lockoutUntil
+        }
+        return newCount to lockoutUntil
+    }
+
+    suspend fun resetFailedUnlockAttempts() {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FAILED_UNLOCK_ATTEMPTS] = 0
+            prefs[Keys.UNLOCK_LOCKOUT_UNTIL] = 0L
+        }
     }
 
     suspend fun saveAliasRelayConfig(

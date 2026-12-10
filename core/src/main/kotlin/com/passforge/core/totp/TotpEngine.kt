@@ -4,6 +4,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.ByteBuffer
+import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -76,6 +77,25 @@ object Base32Codec {
     fun isValid(input: String): Boolean {
         val cleaned = input.trim().replace(" ", "").replace("=", "").uppercase()
         return cleaned.isNotEmpty() && cleaned.all { it in ALPHABET }
+    }
+
+    fun encode(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return ""
+        val sb = StringBuilder(((bytes.size * 8) + 4) / 5)
+        var buffer = 0
+        var bitsLeft = 0
+        for (b in bytes) {
+            buffer = (buffer shl 8) or (b.toInt() and 0xFF)
+            bitsLeft += 8
+            while (bitsLeft >= 5) {
+                bitsLeft -= 5
+                sb.append(ALPHABET[(buffer ushr bitsLeft) and 0x1F])
+            }
+        }
+        if (bitsLeft > 0) {
+            sb.append(ALPHABET[(buffer shl (5 - bitsLeft)) and 0x1F])
+        }
+        return sb.toString()
     }
 }
 
@@ -153,5 +173,140 @@ object TotpEngine {
             periodSeconds = spec.periodSeconds,
             progress = progress
         )
+    }
+
+    /**
+     * Parses either a single otpauth:// / Base32 secret OR a Google Authenticator
+     * `otpauth-migration://offline?data=...` protobuf payload containing one or more accounts.
+     */
+    fun parseOtpAuthOrMigration(rawInput: String): Result<List<TotpSpec>> = runCatching {
+        val trimmed = rawInput.trim()
+        require(trimmed.isNotEmpty()) { "TOTP QR payload cannot be empty" }
+        if (trimmed.startsWith("otpauth-migration://", ignoreCase = true)) {
+            val uri = URI(trimmed.replace(" ", "%20"))
+            val dataParam = (uri.rawQuery ?: "")
+                .split("&")
+                .firstOrNull { it.startsWith("data=", ignoreCase = true) }
+                ?.substringAfter('=')
+                ?.let { URLDecoder.decode(it, "UTF-8") }
+                ?: error("Missing migration data parameter")
+            val rawBytes = Base64.getDecoder().decode(dataParam.replace('-', '+').replace('_', '/'))
+            val entries = decodeMigrationProtobuf(rawBytes)
+            require(entries.isNotEmpty()) { "No TOTP accounts found in Google Authenticator QR" }
+            entries
+        } else {
+            listOf(parseInput(trimmed).getOrThrow())
+        }
+    }
+
+    private fun decodeMigrationProtobuf(payload: ByteArray): List<TotpSpec> {
+        val results = mutableListOf<TotpSpec>()
+        var idx = 0
+        while (idx < payload.size) {
+            val (tag, next) = readVarint(payload, idx)
+            idx = next
+            val fieldNumber = (tag ushr 3).toInt()
+            val wireType = (tag and 0x07).toInt()
+            when {
+                fieldNumber == 1 && wireType == 2 -> {
+                    val (len, start) = readVarint(payload, idx)
+                    val end = (start + len.toInt()).coerceAtMost(payload.size)
+                    parseOtpParametersMessage(payload.copyOfRange(start, end))?.let(results::add)
+                    idx = end
+                }
+                else -> idx = skipProtoField(payload, idx, wireType)
+            }
+        }
+        return results
+    }
+
+    private fun parseOtpParametersMessage(msg: ByteArray): TotpSpec? {
+        var secret = ByteArray(0)
+        var name = ""
+        var issuer = ""
+        var algorithm = TotpAlgorithm.SHA1
+        var digits = 6
+        var isTotp = true
+        var idx = 0
+        while (idx < msg.size) {
+            val (tag, next) = readVarint(msg, idx)
+            idx = next
+            val fieldNumber = (tag ushr 3).toInt()
+            val wireType = (tag and 0x07).toInt()
+            when {
+                fieldNumber == 1 && wireType == 2 -> {
+                    val (len, start) = readVarint(msg, idx)
+                    val end = (start + len.toInt()).coerceAtMost(msg.size)
+                    secret = msg.copyOfRange(start, end)
+                    idx = end
+                }
+                fieldNumber == 2 && wireType == 2 -> {
+                    val (len, start) = readVarint(msg, idx)
+                    val end = (start + len.toInt()).coerceAtMost(msg.size)
+                    name = msg.copyOfRange(start, end).decodeToString()
+                    idx = end
+                }
+                fieldNumber == 3 && wireType == 2 -> {
+                    val (len, start) = readVarint(msg, idx)
+                    val end = (start + len.toInt()).coerceAtMost(msg.size)
+                    issuer = msg.copyOfRange(start, end).decodeToString()
+                    idx = end
+                }
+                fieldNumber == 4 && wireType == 0 -> {
+                    val (v, n) = readVarint(msg, idx)
+                    algorithm = when (v.toInt()) {
+                        2 -> TotpAlgorithm.SHA256
+                        3 -> TotpAlgorithm.SHA512
+                        else -> TotpAlgorithm.SHA1
+                    }
+                    idx = n
+                }
+                fieldNumber == 5 && wireType == 0 -> {
+                    val (v, n) = readVarint(msg, idx)
+                    digits = if (v.toInt() == 2) 8 else 6
+                    idx = n
+                }
+                fieldNumber == 6 && wireType == 0 -> {
+                    val (v, n) = readVarint(msg, idx)
+                    isTotp = v.toInt() != 1 // 1 = HOTP, 2 = TOTP
+                    idx = n
+                }
+                else -> idx = skipProtoField(msg, idx, wireType)
+            }
+        }
+        if (!isTotp || secret.isEmpty()) return null
+        val b32 = Base32Codec.encode(secret)
+        return TotpSpec(
+            secretBase32 = b32,
+            label = name,
+            issuer = issuer,
+            algorithm = algorithm,
+            digits = digits,
+            periodSeconds = 30
+        )
+    }
+
+    private fun readVarint(data: ByteArray, offset: Int): Pair<Long, Int> {
+        var result = 0L
+        var shift = 0
+        var i = offset
+        while (i < data.size && shift < 64) {
+            val b = data[i++].toInt() and 0xFF
+            result = result or ((b and 0x7F).toLong() shl shift)
+            if ((b and 0x80) == 0) return result to i
+            shift += 7
+        }
+        return result to i
+    }
+
+    private fun skipProtoField(data: ByteArray, offset: Int, wireType: Int): Int = when (wireType) {
+        0 -> readVarint(data, offset).second
+        1 -> (offset + 8).coerceAtMost(data.size)
+        2 -> {
+            val (len, start) = readVarint(data, offset)
+            (start + len.toInt()).coerceAtMost(data.size)
+        }
+        5 -> (offset + 4).coerceAtMost(data.size)
+        else -> data.size
     }
 }

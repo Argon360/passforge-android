@@ -31,11 +31,18 @@ data class EncryptedSyncSnapshot(
     val attachmentChunks: Map<String, List<ByteArray>> = emptyMap()
 )
 
+data class SyncConflictRecord(
+    val itemId: String,
+    val localEnvelope: EncryptedItemEnvelope,
+    val remoteEnvelope: EncryptedItemEnvelope
+)
+
 data class GitSyncResult(
     val pulledFiles: Int,
     val pushedFiles: Int,
     val mergedSnapshot: EncryptedSyncSnapshot,
-    val commitMessage: String
+    val commitMessage: String,
+    val conflicts: List<SyncConflictRecord> = emptyList()
 )
 
 /**
@@ -53,7 +60,8 @@ object GitSyncEngine {
     fun syncWithRemote(
         repoDir: File,
         localSnapshot: EncryptedSyncSnapshot,
-        config: GitSyncConfig
+        config: GitSyncConfig,
+        lastSyncAt: Long = 0L
     ): Result<GitSyncResult> = runCatching {
         val creds = if (config.token.isNotBlank()) {
             UsernamePasswordCredentialsProvider(config.username.ifBlank { "git" }, config.token)
@@ -78,6 +86,7 @@ object GitSyncEngine {
             }
 
             val remoteSnapshot = readSnapshotFromDir(repoDir)
+            val conflicts = detectItemConflicts(localSnapshot, remoteSnapshot, lastSyncAt)
             val merged = mergeSnapshots(localSnapshot, remoteSnapshot)
             val written = writeSnapshotToDir(repoDir, merged)
 
@@ -126,7 +135,8 @@ object GitSyncEngine {
                 pulledFiles = pulledCount,
                 pushedFiles = pushedCount,
                 mergedSnapshot = merged,
-                commitMessage = commitMsg
+                commitMessage = commitMsg,
+                conflicts = conflicts
             )
         }
     }
@@ -347,6 +357,31 @@ object GitSyncEngine {
             passwordHistory = mergedHistory,
             attachmentChunks = mergedAttachments
         )
+    }
+
+    fun detectItemConflicts(
+        local: EncryptedSyncSnapshot,
+        remote: EncryptedSyncSnapshot?,
+        lastSyncAt: Long
+    ): List<SyncConflictRecord> {
+        if (remote == null || lastSyncAt <= 0L) return emptyList()
+        val remoteById = remote.items.associateBy { it.id }
+        return local.items.mapNotNull { localEnv ->
+            val remoteEnv = remoteById[localEnv.id] ?: return@mapNotNull null
+            if (!localEnv.deleted && !remoteEnv.deleted &&
+                localEnv.updatedAt > lastSyncAt &&
+                remoteEnv.updatedAt > lastSyncAt &&
+                localEnv.encryptedPayloadBase64 != remoteEnv.encryptedPayloadBase64
+            ) {
+                SyncConflictRecord(
+                    itemId = localEnv.id,
+                    localEnvelope = localEnv,
+                    remoteEnvelope = remoteEnv
+                )
+            } else {
+                null
+            }
+        }
     }
 
     private fun <T> mergeById(

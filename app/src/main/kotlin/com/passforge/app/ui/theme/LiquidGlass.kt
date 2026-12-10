@@ -12,9 +12,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -209,6 +211,7 @@ fun PassForgeBackdrop(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -216,6 +219,7 @@ fun GlassCard(
     accentColor: Color? = null,
     useLiveBlur: Boolean = true,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -357,14 +361,19 @@ fun GlassCard(
         )
         .border(width = 1.dp, brush = rimBrush, shape = resolvedShape)
         .then(
-            if (onClick != null) {
-                Modifier.clickable(
+            when {
+                onLongClick != null -> Modifier.combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = { onClick?.invoke() },
+                    onLongClick = onLongClick
+                )
+                onClick != null -> Modifier.clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick
                 )
-            } else {
-                Modifier
+                else -> Modifier
             }
         )
 

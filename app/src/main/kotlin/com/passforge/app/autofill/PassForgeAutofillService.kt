@@ -44,7 +44,7 @@ class PassForgeAutofillService : AutofillService() {
         }
 
         val parsed = AutofillStructureParser.parse(structure)
-        if (!parsed.hasLoginFields && !parsed.hasCardFields) {
+        if (!parsed.hasLoginFields && !parsed.hasCardFields && !parsed.hasIdentityFields) {
             callback.onSuccess(null)
             return
         }
@@ -152,6 +152,17 @@ class PassForgeAutofillService : AutofillService() {
             }
         }
 
+        if (parsed.hasIdentityFields) {
+            repo.findIdentities().take(4).forEachIndexed { idx, item ->
+                val identity = item.content as ItemContent.Identity
+                val ds = buildIdentityDataset(item, identity, parsed, inlineSpec, idx)
+                if (ds != null) {
+                    responseBuilder.addDataset(ds)
+                    datasetCount++
+                }
+            }
+        }
+
         if (settings.autosavePromptEnabled && parsed.hasLoginFields && parsed.passwordId != null) {
             val saveIds = listOfNotNull(parsed.usernameId, parsed.passwordId).toTypedArray()
             val saveInfo = SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, saveIds)
@@ -239,12 +250,70 @@ class PassForgeAutofillService : AutofillService() {
             setField(builder, parsed.cardNumberId, AutofillValue.forText(card.number), pres, inline)
             hasAny = true
         }
+        if (parsed.cardHolderId != null && card.cardHolder.isNotBlank()) {
+            setField(builder, parsed.cardHolderId, AutofillValue.forText(card.cardHolder), pres, inline)
+            hasAny = true
+        }
         if (parsed.cardCvvId != null && card.cvv.isNotBlank()) {
             setField(builder, parsed.cardCvvId, AutofillValue.forText(card.cvv), pres, inline)
             hasAny = true
         }
         if (parsed.cardExpiryId != null && card.expirationDate.isNotBlank()) {
             setField(builder, parsed.cardExpiryId, AutofillValue.forText(card.expirationDate), pres, inline)
+            hasAny = true
+        }
+        val expParts = card.expirationDate.split('/', '-').map { it.trim() }
+        if (parsed.cardExpMonthId != null && expParts.size >= 2 && expParts[0].isNotBlank()) {
+            setField(builder, parsed.cardExpMonthId, AutofillValue.forText(expParts[0]), pres, inline)
+            hasAny = true
+        }
+        if (parsed.cardExpYearId != null && expParts.size >= 2 && expParts[1].isNotBlank()) {
+            setField(builder, parsed.cardExpYearId, AutofillValue.forText(expParts[1]), pres, inline)
+            hasAny = true
+        }
+        return if (hasAny) builder.build() else null
+    }
+
+    private fun buildIdentityDataset(
+        item: VaultItem,
+        identity: ItemContent.Identity,
+        parsed: ParsedAutofillFields,
+        inlineSpec: android.widget.inline.InlinePresentationSpec?,
+        idx: Int
+    ): Dataset? {
+        val builder = Dataset.Builder()
+        val sub = identity.personal.fullName.ifBlank { identity.personal.email }.ifBlank { "Identity" }
+        val pres = createTextPresentation(item.title, sub)
+        val pending = PendingIntent.getActivity(
+            this,
+            5000 + idx,
+            Intent(this, AutofillPickerActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val inline = createInlinePresentation(inlineSpec, pending, sub)
+        var hasAny = false
+        if (parsed.identityNameId != null && identity.personal.fullName.isNotBlank()) {
+            setField(builder, parsed.identityNameId, AutofillValue.forText(identity.personal.fullName), pres, inline)
+            hasAny = true
+        }
+        if (parsed.usernameId != null && identity.personal.email.isNotBlank()) {
+            setField(builder, parsed.usernameId, AutofillValue.forText(identity.personal.email), pres, inline)
+            hasAny = true
+        }
+        if (parsed.identityPhoneId != null && identity.personal.phoneNumber.isNotBlank()) {
+            setField(builder, parsed.identityPhoneId, AutofillValue.forText(identity.personal.phoneNumber), pres, inline)
+            hasAny = true
+        }
+        if (parsed.identityAddressId != null && identity.address.streetAddress.isNotBlank()) {
+            setField(builder, parsed.identityAddressId, AutofillValue.forText(identity.address.streetAddress), pres, inline)
+            hasAny = true
+        }
+        if (parsed.identityCityId != null && identity.address.city.isNotBlank()) {
+            setField(builder, parsed.identityCityId, AutofillValue.forText(identity.address.city), pres, inline)
+            hasAny = true
+        }
+        if (parsed.identityPostalId != null && identity.address.zipOrPostalCode.isNotBlank()) {
+            setField(builder, parsed.identityPostalId, AutofillValue.forText(identity.address.zipOrPostalCode), pres, inline)
             hasAny = true
         }
         return if (hasAny) builder.build() else null

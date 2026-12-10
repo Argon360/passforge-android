@@ -14,13 +14,37 @@ data class ParsedAutofillFields(
     val passwordId: AutofillId? = null,
     val passwordValue: String = "",
     val cardNumberId: AutofillId? = null,
+    val cardHolderId: AutofillId? = null,
     val cardCvvId: AutofillId? = null,
-    val cardExpiryId: AutofillId? = null
+    val cardExpiryId: AutofillId? = null,
+    val cardExpMonthId: AutofillId? = null,
+    val cardExpYearId: AutofillId? = null,
+    val identityNameId: AutofillId? = null,
+    val identityPhoneId: AutofillId? = null,
+    val identityAddressId: AutofillId? = null,
+    val identityCityId: AutofillId? = null,
+    val identityPostalId: AutofillId? = null
 ) {
     val hasLoginFields: Boolean get() = usernameId != null || passwordId != null
     val hasCardFields: Boolean get() = cardNumberId != null
+    val hasIdentityFields: Boolean
+        get() = identityNameId != null || identityPhoneId != null || identityAddressId != null
     val allIds: List<AutofillId>
-        get() = listOfNotNull(usernameId, passwordId, cardNumberId, cardCvvId, cardExpiryId)
+        get() = listOfNotNull(
+            usernameId,
+            passwordId,
+            cardNumberId,
+            cardHolderId,
+            cardCvvId,
+            cardExpiryId,
+            cardExpMonthId,
+            cardExpYearId,
+            identityNameId,
+            identityPhoneId,
+            identityAddressId,
+            identityCityId,
+            identityPostalId
+        )
 }
 
 object AutofillStructureParser {
@@ -32,8 +56,16 @@ object AutofillStructureParser {
         var passwordId: AutofillId? = null
         var passwordVal = ""
         var cardNumberId: AutofillId? = null
+        var cardHolderId: AutofillId? = null
         var cardCvvId: AutofillId? = null
         var cardExpiryId: AutofillId? = null
+        var cardExpMonthId: AutofillId? = null
+        var cardExpYearId: AutofillId? = null
+        var identityNameId: AutofillId? = null
+        var identityPhoneId: AutofillId? = null
+        var identityAddressId: AutofillId? = null
+        var identityCityId: AutofillId? = null
+        var identityPostalId: AutofillId? = null
 
         fun traverse(node: AssistStructure.ViewNode) {
             if (pkg.isNullOrBlank() && !node.idPackage.isNullOrBlank()) {
@@ -75,8 +107,14 @@ object AutofillStructureParser {
 
                 val isCardNumber = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_NUMBER } ||
                     textHint.contains("cardnumber") || textHint.contains("cc-number")
+                val isCardHolder = textHint.contains("cc-name") || textHint.contains("cardholder") ||
+                    textHint.contains("card_holder") || textHint.contains("nameoncard")
                 val isCardCvv = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE } ||
                     textHint.contains("cvv") || textHint.contains("cvc") || textHint.contains("cc-csc")
+                val isCardExpMonth = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH } ||
+                    textHint.contains("cc-exp-month") || textHint.contains("expmonth")
+                val isCardExpYear = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR } ||
+                    textHint.contains("cc-exp-year") || textHint.contains("expyear")
                 val isCardExpiry = hints.any { it == View.AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE } ||
                     textHint.contains("cc-exp") ||
                     textHint.contains("expir") ||
@@ -84,9 +122,23 @@ object AutofillStructureParser {
                     textHint.contains("expdate") ||
                     textHint.contains("mm/yy")
 
+                val isPersonName = hints.any { it == View.AUTOFILL_HINT_NAME || it == "personname" } ||
+                    textHint.contains("fullname") || textHint.contains("full_name") ||
+                    (htmlAttrs["autocomplete"] == "name")
+                val isPhone = hints.any { it == View.AUTOFILL_HINT_PHONE || it == "phonenumber" } ||
+                    htmlAttrs["type"] == "tel" || textHint.contains("phone") || textHint.contains("mobile")
+                val isAddress = hints.any { it == View.AUTOFILL_HINT_POSTAL_ADDRESS || it == "streetaddress" } ||
+                    textHint.contains("street") || textHint.contains("address-line1") || textHint.contains("address")
+                val isCity = textHint.contains("address-level2") || textHint.contains("city")
+                val isPostal = hints.any { it == View.AUTOFILL_HINT_POSTAL_CODE } ||
+                    textHint.contains("postal") || textHint.contains("zip")
+
                 when {
                     isCardNumber && cardNumberId == null -> cardNumberId = id
+                    isCardHolder && cardHolderId == null -> cardHolderId = id
                     isCardCvv && cardCvvId == null -> cardCvvId = id
+                    isCardExpMonth && cardExpMonthId == null -> cardExpMonthId = id
+                    isCardExpYear && cardExpYearId == null -> cardExpYearId = id
                     isCardExpiry && cardExpiryId == null -> cardExpiryId = id
                     isPassword && passwordId == null -> {
                         passwordId = id
@@ -96,6 +148,11 @@ object AutofillStructureParser {
                         usernameId = id
                         usernameVal = node.autofillValue?.takeIf { it.isText }?.textValue?.toString().orEmpty()
                     }
+                    isPersonName && identityNameId == null -> identityNameId = id
+                    isPhone && identityPhoneId == null -> identityPhoneId = id
+                    isAddress && identityAddressId == null -> identityAddressId = id
+                    isCity && identityCityId == null -> identityCityId = id
+                    isPostal && identityPostalId == null -> identityPostalId = id
                 }
             }
 
@@ -116,8 +173,16 @@ object AutofillStructureParser {
             passwordId = passwordId,
             passwordValue = passwordVal,
             cardNumberId = cardNumberId,
+            cardHolderId = cardHolderId,
             cardCvvId = cardCvvId,
-            cardExpiryId = cardExpiryId
+            cardExpiryId = cardExpiryId,
+            cardExpMonthId = cardExpMonthId,
+            cardExpYearId = cardExpYearId,
+            identityNameId = identityNameId,
+            identityPhoneId = identityPhoneId,
+            identityAddressId = identityAddressId,
+            identityCityId = identityCityId,
+            identityPostalId = identityPostalId
         )
     }
 

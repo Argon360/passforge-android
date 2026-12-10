@@ -2,6 +2,16 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.8] - 2026-12-10
+
+### Added
+- **2FA QR Camera Scanner & Google Authenticator Import:** Scan `otpauth://` and multi-account `otpauth-migration://` QR codes directly when adding or editing logins using CameraX + ZXing.
+- **Standalone Authenticator View & App Shortcuts:** Filter Vaults to live **2FA Codes** with 30s countdowns and 1-tap OTP copy, plus Android launcher shortcuts (`New Login`, `Generate Password`, `2FA Codes`, `Lock Vault`) and a Quick Settings tile.
+- **Identity & Enhanced Card Autofill:** Extended `PassForgeAutofillService` with Identity fields (`personName`, `email`, `phone`, `address`, `city`, `postal`) and separate cardholder / month / year fields alongside inline keyboard suggestions.
+- **Security Watchtower, Tags & Per-Item Re-Prompt:** Added Watchtower checks for expiring/expired cards, upcoming custom dates/tokens, and stale passwords (>180 days), tag filtering + comma-separated item tags, installed Android app icon badges, background app-switcher privacy cover, configurable failed-unlock wipe limits, and per-item biometric/PIN re-prompt protection.
+- **Long-Press Batch Actions, In-Memory Attachment Preview & Sync Conflict Resolver:** Added multi-select move/trash toolbar in Vaults, single-item encrypted `.passforge.enc.json` sharing, in-memory image/text attachment previewing, and side-by-side Git conflict resolution (`Keep Local`, `Keep Remote`, `Keep Both`).
+- **Desktop Companion CLI (`:cli`):** Added pure-JVM companion CLI sharing `:core` encryption, TOTP, Watchtower, and Git remote sync.
+
 ## [1.0.7] - 2026-12-10
 
 ### Changed

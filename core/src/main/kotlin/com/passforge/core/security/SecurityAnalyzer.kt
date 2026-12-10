@@ -7,6 +7,8 @@ import com.passforge.core.domain.VaultItem
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.log2
 
 enum class PasswordScore {
@@ -20,10 +22,14 @@ data class SecurityReport(
     val vulnerableItems: List<VaultItem>,
     val reusedGroups: List<List<VaultItem>>,
     val missing2faItems: List<VaultItem>,
-    val excludedItems: List<VaultItem>
+    val excludedItems: List<VaultItem>,
+    val expiringCards: List<VaultItem> = emptyList(),
+    val expiringDates: List<VaultItem> = emptyList(),
+    val stalePasswords: List<VaultItem> = emptyList()
 ) {
     val insecureCount: Int get() = weakItems.size + vulnerableItems.size
     val reusedCount: Int get() = reusedGroups.sumOf { it.size }
+    val watchtowerCount: Int get() = expiringCards.size + expiringDates.size + stalePasswords.size
 }
 
 object PasswordStrengthAnalyzer {
@@ -77,12 +83,21 @@ object PasswordStrengthAnalyzer {
 }
 
 object SecurityAnalyzer {
-    fun analyze(items: List<VaultItem>): SecurityReport {
-        val activeLogins = items.filter { !it.isTrashed && it.content is ItemContent.Login }
+    private const val STALE_PASSWORD_AGE_MS = 180L * 24L * 3600L * 1000L
+    private const val EXPIRING_DATE_WINDOW_MS = 30L * 24L * 3600L * 1000L
+    private const val EXPIRING_CARD_WINDOW_MS = 60L * 24L * 3600L * 1000L
+
+    fun analyze(
+        items: List<VaultItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SecurityReport {
+        val activeItems = items.filter { !it.isTrashed }
+        val activeLogins = activeItems.filter { it.content is ItemContent.Login }
 
         val weak = mutableListOf<VaultItem>()
         val vulnerable = mutableListOf<VaultItem>()
         val missing2fa = mutableListOf<VaultItem>()
+        val stalePasswords = mutableListOf<VaultItem>()
         val passwordBuckets = linkedMapOf<String, MutableList<VaultItem>>()
 
         for (item in activeLogins) {
@@ -93,6 +108,9 @@ object SecurityAnalyzer {
                     PasswordScore.Vulnerable -> vulnerable.add(item)
                     PasswordScore.Weak -> weak.add(item)
                     PasswordScore.Strong -> Unit
+                }
+                if (nowMillis - item.updatedAt > STALE_PASSWORD_AGE_MS) {
+                    stalePasswords.add(item)
                 }
             }
 
@@ -110,6 +128,20 @@ object SecurityAnalyzer {
             }
         }
 
+        val expiringCards = activeItems.filter { item ->
+            val card = item.content as? ItemContent.CreditCard ?: return@filter false
+            val expEnd = parseCardExpirationEndMillis(card.expirationDate) ?: return@filter false
+            expEnd <= nowMillis + EXPIRING_CARD_WINDOW_MS
+        }
+
+        val expiringDates = activeItems.filter { item ->
+            allCustomFields(item.content).any { field ->
+                field.type == CustomFieldType.Date &&
+                    field.dateEpochMillis != null &&
+                    field.dateEpochMillis <= nowMillis + EXPIRING_DATE_WINDOW_MS
+            }
+        }
+
         val reusedGroups = passwordBuckets.values.filter { it.size > 1 }
         val excluded = activeLogins.filter { it.exclusions.isNotEmpty() }
 
@@ -118,8 +150,43 @@ object SecurityAnalyzer {
             vulnerableItems = vulnerable,
             reusedGroups = reusedGroups,
             missing2faItems = missing2fa,
-            excludedItems = excluded
+            excludedItems = excluded,
+            expiringCards = expiringCards,
+            expiringDates = expiringDates,
+            stalePasswords = stalePasswords
         )
+    }
+
+    private fun parseCardExpirationEndMillis(raw: String): Long? {
+        val parts = raw.trim().split('/', '-', ' ').filter { it.isNotBlank() }
+        if (parts.size != 2) return null
+        val month = parts[0].toIntOrNull()?.takeIf { it in 1..12 } ?: return null
+        val yearRaw = parts[1].toIntOrNull() ?: return null
+        val year = if (yearRaw < 100) 2000 + yearRaw else yearRaw
+        if (year !in 1990..2150) return null
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, month - 1)
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun allCustomFields(content: ItemContent) = when (content) {
+        is ItemContent.Login -> content.customFields
+        is ItemContent.Alias -> content.customFields
+        is ItemContent.CreditCard -> content.customFields
+        is ItemContent.Note -> content.customFields
+        is ItemContent.Identity -> content.personal.customFields + content.address.customFields +
+            content.contact.customFields + content.work.customFields +
+            content.extraSections.flatMap { it.fields }
+        is ItemContent.WifiNetwork -> content.customFields + content.extraSections.flatMap { it.fields }
+        is ItemContent.SshKey -> content.customFields + content.extraSections.flatMap { it.fields }
+        is ItemContent.Custom -> content.customFields + content.extraSections.flatMap { it.fields }
     }
 
     /**

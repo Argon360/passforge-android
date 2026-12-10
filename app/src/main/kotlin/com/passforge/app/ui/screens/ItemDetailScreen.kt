@@ -1,9 +1,12 @@
 package com.passforge.app.ui.screens
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,9 +27,11 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -41,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,9 +62,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.passforge.app.data.VaultAuthState
@@ -98,6 +107,9 @@ fun ItemDetailScreen(
     onCopy: (label: String, value: String, sensitive: Boolean) -> Unit,
     onAddAttachment: suspend (android.net.Uri) -> Result<AttachmentMeta>,
     onDecryptAttachment: suspend (AttachmentMeta) -> Result<java.io.File>,
+    onDecryptAttachmentBytes: (suspend (AttachmentMeta) -> Result<ByteArray>)? = null,
+    onExportEncryptedItem: (suspend (String) -> Result<String>)? = null,
+    onAuthenticateSensitiveItem: ((onSuccess: () -> Unit, onFailure: (String) -> Unit) -> Unit)? = null,
     onToggleExclusion: (SecurityCheckExclusion) -> Unit,
     onSaveUpdatedItem: (VaultItem) -> Unit,
     onBeforeExternalLaunch: () -> Unit = {},
@@ -108,6 +120,9 @@ fun ItemDetailScreen(
     var showWifiQr by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showExclusions by remember { mutableStateOf(false) }
+    var showShareDialog by remember { mutableStateOf(false) }
+    var previewPayload by remember { mutableStateOf<Pair<AttachmentMeta, ByteArray>?>(null) }
+    var promptVerified by remember(item.id) { mutableStateOf(!item.requireAuthPrompt) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
     val attachLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -164,6 +179,45 @@ fun ItemDetailScreen(
             )
         }
     ) { pad ->
+        if (!promptVerified) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(pad)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                        Text("Protected Item", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Authentication is required before viewing or copying this item.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        statusMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                        Button(
+                            onClick = {
+                                val auth = onAuthenticateSensitiveItem
+                                if (auth != null) {
+                                    auth({ promptVerified = true; statusMessage = null }, { msg -> statusMessage = msg })
+                                } else {
+                                    promptVerified = true
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Authenticate & Reveal") }
+                    }
+                }
+            }
+            return@Scaffold
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -172,8 +226,9 @@ fun ItemDetailScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val tagPart = if (item.tags.isNotEmpty()) " • #${item.tags.joinToString(" #")}" else ""
             Text(
-                text = listOfNotNull(item.content.category.name, vaultName, folderName).joinToString(" • "),
+                text = listOfNotNull(item.content.category.name, vaultName, folderName).joinToString(" • ") + tagPart,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -384,6 +439,15 @@ fun ItemDetailScreen(
                                 Text(meta.fileName, style = MaterialTheme.typography.bodyMedium)
                                 Text("${meta.sizeBytes} bytes • ${meta.chunkCount} AES-GCM chunk(s)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            if (onDecryptAttachmentBytes != null && isPreviewableAttachment(meta)) {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        onDecryptAttachmentBytes(meta)
+                                            .onSuccess { bytes -> previewPayload = meta to bytes }
+                                            .onFailure { statusMessage = "Preview failed: ${it.message}" }
+                                    }
+                                }) { Text("Preview") }
+                            }
                             TextButton(onClick = {
                                 scope.launch {
                                     onDecryptAttachment(meta).onSuccess { file ->
@@ -413,6 +477,12 @@ fun ItemDetailScreen(
                         Icon(Icons.Default.Shield, null, modifier = Modifier.size(18.dp).padding(end = 6.dp))
                         Text("Monitor Checks")
                     }
+                }
+            }
+            if (onExportEncryptedItem != null) {
+                OutlinedButton(onClick = { showShareDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp).padding(end = 6.dp))
+                    Text("Share Encrypted Item (.passforge.enc.json)")
                 }
             }
 
@@ -499,6 +569,86 @@ fun ItemDetailScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showExclusions = false }) { Text("Done") } }
+        )
+    }
+
+    previewPayload?.let { (meta, bytes) ->
+        val isImage = meta.mimeType.startsWith("image/", ignoreCase = true) ||
+            meta.fileName.lowercase().let { it.endsWith(".png") || it.endsWith(".jpg") || it.endsWith(".jpeg") || it.endsWith(".webp") }
+        AlertDialog(
+            onDismissRequest = { previewPayload = null },
+            title = { Text("In-Memory Preview: ${meta.fileName}") },
+            text = {
+                if (isImage) {
+                    val bmp = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = meta.fileName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(280.dp)
+                        )
+                    } else {
+                        Text("Could not decode image data.")
+                    }
+                } else {
+                    val previewText = remember(bytes) { bytes.decodeToString().take(8192) }
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text(previewText, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { previewPayload = null }) { Text("Close") } }
+        )
+    }
+
+    if (showShareDialog && onExportEncryptedItem != null) {
+        var pw by remember { mutableStateOf("") }
+        var shareErr by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showShareDialog = false },
+            title = { Text("Share Encrypted Item") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Protect \"${item.title}\" with a one-time passphrase so only the recipient can import or decrypt it.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = pw,
+                        onValueChange = { pw = it; shareErr = null },
+                        label = { Text("Share passphrase (4+ chars)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = shareErr != null
+                    )
+                    shareErr?.let { err -> Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pw.length < 4) {
+                        shareErr = "Passphrase must be at least 4 characters."
+                    } else {
+                        scope.launch {
+                            onExportEncryptedItem(pw).onSuccess { json ->
+                                showShareDialog = false
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_SUBJECT, "${item.title}.passforge.enc.json")
+                                    putExtra(Intent.EXTRA_TEXT, json)
+                                }
+                                onBeforeExternalLaunch()
+                                runCatching { context.startActivity(Intent.createChooser(sendIntent, "Share Encrypted Item")) }
+                                    .onFailure { onCopy("Encrypted Item", json, true) }
+                            }.onFailure { shareErr = it.message ?: "Share export failed" }
+                        }
+                    }
+                }) { Text("Share") }
+            },
+            dismissButton = { TextButton(onClick = { showShareDialog = false }) { Text("Cancel") } }
         )
     }
 }
@@ -620,6 +770,15 @@ private fun ExtraSectionsBlock(
             }
         }
     }
+}
+
+internal fun isPreviewableAttachment(meta: AttachmentMeta): Boolean {
+    val mime = meta.mimeType.lowercase()
+    val name = meta.fileName.lowercase()
+    return mime.startsWith("image/") ||
+        mime.startsWith("text/") ||
+        mime == "application/json" ||
+        listOf(".png", ".jpg", ".jpeg", ".webp", ".txt", ".json", ".csv", ".pem", ".pub", ".md", ".log").any { name.endsWith(it) }
 }
 
 internal fun escapeWifiQrField(value: String): String = buildString(value.length) {

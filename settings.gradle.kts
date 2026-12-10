@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "PassForge"
 include(":core")
 include(":app")
+include(":cli")

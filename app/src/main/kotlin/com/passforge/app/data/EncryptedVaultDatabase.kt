@@ -248,6 +248,24 @@ class EncryptedVaultDatabase(private val context: Context) :
 
     fun gitRepoDir(): File = File(context.filesDir, "git_vault_sync").apply { mkdirs() }
 
+    fun wipeAll() {
+        writableDatabase.apply {
+            beginTransaction()
+            try {
+                delete("items", null, null)
+                delete("folders", null, null)
+                delete("vaults", null, null)
+                delete("password_history", null, null)
+                delete("manifest", null, null)
+                setTransactionSuccessful()
+            } finally {
+                endTransaction()
+            }
+        }
+        attachmentsRootDir().deleteRecursively()
+        gitRepoDir().deleteRecursively()
+    }
+
     companion object {
         private const val DB_NAME = "passforge_encrypted.db"
         private const val DB_VERSION = 1

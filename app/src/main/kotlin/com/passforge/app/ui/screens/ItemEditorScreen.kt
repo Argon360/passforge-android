@@ -1,5 +1,9 @@
 package com.passforge.app.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +23,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -33,6 +39,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.VaultAuthState
@@ -53,6 +61,8 @@ import com.passforge.app.ui.theme.GlassCard
 import com.passforge.app.ui.theme.ProtonViolet
 import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.app.ui.theme.glassTopAppBarColors
+import com.passforge.core.totp.TotpEngine
+import com.passforge.core.totp.TotpSpec
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.alias.RelayAliasResult
 import com.passforge.core.domain.AddressDetails
@@ -95,6 +105,12 @@ fun ItemEditorScreen(
     var note by remember { mutableStateOf(existingItem?.note.orEmpty()) }
     var selectedVaultId by remember { mutableStateOf(existingItem?.vaultId ?: initialVaultId) }
     var selectedFolderId by remember { mutableStateOf(existingItem?.folderId ?: initialFolderId) }
+    var tagsText by remember { mutableStateOf(existingItem?.tags?.joinToString(", ").orEmpty()) }
+    var requireAuthPrompt by remember { mutableStateOf(existingItem?.requireAuthPrompt ?: false) }
+
+    val context = LocalContext.current
+    var migrationChoices by remember { mutableStateOf<List<TotpSpec>>(emptyList()) }
+    var scanError by remember { mutableStateOf<String?>(null) }
 
     // Login state
     val initLogin = existingItem?.content as? ItemContent.Login
@@ -231,6 +247,7 @@ fun ItemEditorScreen(
         }
 
         val now = System.currentTimeMillis()
+        val parsedTags = tagsText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val item = (existingItem ?: VaultItem(
             id = UUID.randomUUID().toString(),
             vaultId = selectedVaultId,
@@ -244,9 +261,27 @@ fun ItemEditorScreen(
             folderId = selectedFolderId,
             title = title.trim().ifEmpty { "Untitled ${category.name}" },
             note = note,
-            content = content
+            content = content,
+            tags = parsedTags,
+            requireAuthPrompt = requireAuthPrompt
         )
         onSave(item)
+    }
+
+    val qrScannerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val scanned = result.data?.getStringExtra(QrScannerActivity.EXTRA_SCANNED_QR).orEmpty()
+        if (scanned.isBlank()) return@rememberLauncherForActivityResult
+        TotpEngine.parseOtpAuthOrMigration(scanned)
+            .onSuccess { specs ->
+                scanError = null
+                if (specs.size == 1) {
+                    loginTotp = specs.first().toOtpAuthUri()
+                } else {
+                    migrationChoices = specs
+                }
+            }
+            .onFailure { scanError = it.message ?: "Unrecognized QR secret" }
     }
 
     Scaffold(
@@ -327,7 +362,25 @@ fun ItemEditorScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(value = loginTotp, onValueChange = { loginTotp = it }, label = { Text("2FA Secret or otpauth:// URI") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = loginTotp,
+                        onValueChange = { loginTotp = it; scanError = null },
+                        label = { Text("2FA Secret or otpauth:// URI") },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                qrScannerLauncher.launch(Intent(context, QrScannerActivity::class.java))
+                            }) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan 2FA QR")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    scanError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     OutlinedTextField(value = loginWebsites, onValueChange = { loginWebsites = it }, label = { Text("Websites (one per line)") }, minLines = 2, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = loginPackages, onValueChange = { loginPackages = it }, label = { Text("Android Package Names (comma-separated)") }, singleLine = true, shape = fieldShape, colors = fieldColors, modifier = Modifier.fillMaxWidth())
                 }
@@ -463,6 +516,32 @@ fun ItemEditorScreen(
             }
 
             OutlinedTextField(
+                value = tagsText,
+                onValueChange = { tagsText = it },
+                label = { Text("Tags (comma-separated, e.g. work, bank)") },
+                singleLine = true,
+                shape = fieldShape,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Require Authentication Prompt", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Prompt biometric/PIN before viewing or copying this item",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = requireAuthPrompt, onCheckedChange = { requireAuthPrompt = it })
+            }
+
+            OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("Extra Notes") },
@@ -477,6 +556,31 @@ fun ItemEditorScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (migrationChoices.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { migrationChoices = emptyList() },
+            title = { Text("Select 2FA Account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    migrationChoices.forEach { spec ->
+                        OutlinedButton(
+                            onClick = {
+                                loginTotp = spec.toOtpAuthUri()
+                                migrationChoices = emptyList()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(listOf(spec.issuer, spec.label).filter { it.isNotBlank() }.joinToString(" • ").ifBlank { spec.secretBase32.take(12) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { migrationChoices = emptyList() }) { Text("Close") }
+            }
+        )
     }
 }
 

@@ -49,6 +49,7 @@ import com.passforge.app.ui.theme.LocalBottomDockPadding
 import com.passforge.app.ui.theme.SuccessGreen
 import com.passforge.app.ui.theme.WarningAmber
 import com.passforge.app.ui.theme.glassTopAppBarColors
+import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.VaultItem
 import kotlinx.coroutines.launch
 
@@ -104,7 +105,7 @@ fun SecurityCenterScreen(
                         Text("Password Health Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        text = "${report.vulnerableItems.size} vulnerable • ${report.weakItems.size} weak • ${report.reusedGroups.size} reused group(s) • ${report.missing2faItems.size} missing 2FA",
+                        text = "${report.vulnerableItems.size} vulnerable • ${report.weakItems.size} weak • ${report.reusedGroups.size} reused • ${report.missing2faItems.size} no 2FA • ${report.watchtowerCount} watchtower",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -184,6 +185,36 @@ fun SecurityCenterScreen(
                 accent = if (report.missing2faItems.isNotEmpty()) WarningAmber else SuccessGreen,
                 items = report.missing2faItems,
                 subtitleProvider = { "No TOTP or Passkey configured" },
+                onOpenItem = onOpenItem
+            )
+
+            SecuritySectionCard(
+                title = "Expiring & Expired Cards (${report.expiringCards.size})",
+                accent = if (report.expiringCards.isNotEmpty()) DangerRed else SuccessGreen,
+                items = report.expiringCards,
+                subtitleProvider = { item ->
+                    val card = item.content as? ItemContent.CreditCard
+                    "Card expires ${card?.expirationDate.orEmpty()}"
+                },
+                onOpenItem = onOpenItem
+            )
+
+            SecuritySectionCard(
+                title = "Upcoming Dates & Tokens (${report.expiringDates.size})",
+                accent = if (report.expiringDates.isNotEmpty()) WarningAmber else SuccessGreen,
+                items = report.expiringDates,
+                subtitleProvider = { "Scheduled date within 30 days or overdue" },
+                onOpenItem = onOpenItem
+            )
+
+            SecuritySectionCard(
+                title = "Stale Passwords > 180d (${report.stalePasswords.size})",
+                accent = if (report.stalePasswords.isNotEmpty()) WarningAmber else SuccessGreen,
+                items = report.stalePasswords,
+                subtitleProvider = { item ->
+                    val days = ((System.currentTimeMillis() - item.updatedAt) / 86_400_000L).coerceAtLeast(1)
+                    "Unchanged for $days day(s)"
+                },
                 onOpenItem = onOpenItem
             )
 
