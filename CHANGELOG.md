@@ -2,6 +2,11 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.5] - 2026-12-10
+
+### Changed
+- **Liquid Glass UI Redesign:** Overhauled the interface across Obsidian Dark Glass and Frosted Light Crystal modes using an animated aurora mesh backdrop, frosted blur glass cards with specular rim highlights (`Haze 1.6.10`), transparent top bars, frosted search & category pills, glowing category icon orbs, and a floating spring-animated capsule navigation dock.
+
 ## [1.0.4] - 2026-12-09
 
 ### Security & Stability

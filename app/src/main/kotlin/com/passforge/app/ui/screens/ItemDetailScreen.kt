@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -54,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +64,11 @@ import androidx.core.content.FileProvider
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.passkeys.PassForgeCredentialService
 import com.passforge.app.ui.components.QrCodeImage
+import com.passforge.app.ui.theme.CyanAurora
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.ProtonViolet
+import com.passforge.app.ui.theme.categoryColor
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.domain.AttachmentMeta
 import com.passforge.core.domain.CustomField
@@ -127,14 +134,16 @@ fun ItemDetailScreen(
     val folderName = item.folderId?.let { fId -> unlocked.folders.find { it.id == fId }?.name }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = glassTopAppBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                     }
                 },
-                title = { Text(item.title, maxLines = 1) },
+                title = { Text(item.title, maxLines = 1, fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = onTogglePin) {
                         Icon(
@@ -174,7 +183,7 @@ fun ItemDetailScreen(
 
             when (val c = item.content) {
                 is ItemContent.Login -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (c.email.isNotBlank()) DetailFieldRow("Email", c.email, onCopy = { onCopy("Email", c.email, false) })
                             if (c.username.isNotBlank()) DetailFieldRow("Username", c.username, onCopy = { onCopy("Username", c.username, false) })
@@ -190,7 +199,7 @@ fun ItemDetailScreen(
                     if (c.totpUri.isNotBlank()) {
                         TotpLiveCard(label = "2FA Authenticator", uriOrSecret = c.totpUri, epochSec = nowEpochSec, onCopy = { onCopy("2FA Code", it, true) })
                     }
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -218,7 +227,7 @@ fun ItemDetailScreen(
                 }
 
                 is ItemContent.Alias -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             DetailFieldRow("Alias Email", c.aliasEmail, onCopy = { onCopy("Alias", c.aliasEmail, false) })
                             if (c.forwardToEmail.isNotBlank()) DetailFieldRow("Forwards To", c.forwardToEmail, onCopy = { onCopy("Forwarding", c.forwardToEmail, false) })
@@ -256,7 +265,7 @@ fun ItemDetailScreen(
                 }
 
                 is ItemContent.CreditCard -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             DetailFieldRow("Brand", c.brand.name)
                             if (c.cardHolder.isNotBlank()) DetailFieldRow("Cardholder", c.cardHolder, onCopy = { onCopy("Cardholder", c.cardHolder, false) })
@@ -270,7 +279,7 @@ fun ItemDetailScreen(
                 }
 
                 is ItemContent.Note -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             DetailFieldRow("Note Content", c.text, onCopy = { onCopy("Note", c.text, true) })
                         }
@@ -279,7 +288,7 @@ fun ItemDetailScreen(
                 }
 
                 is ItemContent.Identity -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Personal", fontWeight = FontWeight.Bold)
                             if (c.personal.fullName.isNotBlank()) DetailFieldRow("Full Name", c.personal.fullName, onCopy = { onCopy("Name", c.personal.fullName, false) })
@@ -303,7 +312,7 @@ fun ItemDetailScreen(
                 }
 
                 is ItemContent.WifiNetwork -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             DetailFieldRow("SSID", c.ssid, onCopy = { onCopy("SSID", c.ssid, false) })
                             DetailFieldRow("Security", c.securityType.name)
@@ -319,7 +328,7 @@ fun ItemDetailScreen(
                 }
 
                 is ItemContent.SshKey -> {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = categoryColor(item.content.category)) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             DetailFieldRow("Key Type", c.keyType.name)
                             if (c.fingerprint.isNotBlank()) DetailFieldRow("Fingerprint", c.fingerprint, onCopy = { onCopy("Fingerprint", c.fingerprint, false) })
@@ -339,7 +348,7 @@ fun ItemDetailScreen(
             }
 
             if (item.note.isNotBlank()) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         DetailFieldRow("Notes", item.note, onCopy = { onCopy("Note", item.note, false) })
                     }
@@ -347,7 +356,7 @@ fun ItemDetailScreen(
             }
 
             // Encrypted Attachments
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -532,7 +541,7 @@ private fun TotpLiveCard(
     onCopy: (String) -> Unit
 ) {
     val result = remember(uriOrSecret, epochSec) { TotpEngine.generateCode(uriOrSecret, epochSec) }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), accentColor = CyanAurora) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             result.fold(
@@ -572,7 +581,7 @@ private fun CustomFieldsBlock(
     onCopy: (String, String, Boolean) -> Unit
 ) {
     if (fields.isEmpty()) return
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Custom Fields", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             fields.forEach { field ->
@@ -597,7 +606,7 @@ private fun ExtraSectionsBlock(
     onCopy: (String, String, Boolean) -> Unit
 ) {
     sections.forEach { sec ->
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(sec.title.ifBlank { "Section" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 sec.fields.forEach { f ->

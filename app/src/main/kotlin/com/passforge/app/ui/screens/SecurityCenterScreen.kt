@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Key
@@ -20,11 +21,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -41,9 +42,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.ui.theme.CyanAurora
 import com.passforge.app.ui.theme.DangerRed
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.LocalBottomDockPadding
 import com.passforge.app.ui.theme.SuccessGreen
 import com.passforge.app.ui.theme.WarningAmber
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.domain.VaultItem
 import kotlinx.coroutines.launch
 
@@ -64,18 +69,30 @@ fun SecurityCenterScreen(
         unlocked.items.filter { !it.isTrashed && (breachCounts[it.id] ?: 0) > 0 }
     }
 
+    val bottomDockPadding = LocalBottomDockPadding.current
+
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Security Center") }) }
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text("Security Center", fontWeight = FontWeight.Bold) },
+                colors = glassTopAppBarColors()
+            )
+        }
     ) { pad ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad)
-                .padding(16.dp)
+                .padding(top = pad.calculateTopPadding(), bottom = bottomDockPadding)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                accentColor = if (report.insecureCount == 0 && compromisedItems.isEmpty()) SuccessGreen else CyanAurora
+            ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(
@@ -137,7 +154,7 @@ fun SecurityCenterScreen(
                 onOpenItem = onOpenItem
             )
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = if (report.reusedGroups.isNotEmpty()) WarningAmber else SuccessGreen) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Warning, null, tint = if (report.reusedGroups.isNotEmpty()) WarningAmber else SuccessGreen)
@@ -150,6 +167,7 @@ fun SecurityCenterScreen(
                             Text("Group ${idx + 1} (${group.size} logins sharing a password)", style = MaterialTheme.typography.labelMedium, color = WarningAmber)
                             group.forEach { item ->
                                 ListItem(
+                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                     headlineContent = { Text(item.title) },
                                     supportingContent = { Text(itemSubtitle(item)) },
                                     modifier = Modifier.clickable { onOpenItem(item.id) }
@@ -178,7 +196,7 @@ fun SecurityCenterScreen(
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -191,7 +209,7 @@ private fun SecuritySectionCard(
     subtitleProvider: (VaultItem) -> String,
     onOpenItem: (String) -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = accent) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.PhonelinkLock, null, tint = accent)
@@ -202,6 +220,7 @@ private fun SecuritySectionCard(
             } else {
                 items.forEach { item ->
                     ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { Icon(Icons.Default.Key, null, tint = accent) },
                         headlineContent = { Text(item.title) },
                         supportingContent = { Text(subtitleProvider(item)) },

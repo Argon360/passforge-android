@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -58,6 +59,15 @@ import com.passforge.app.data.ThemeMode
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.data.VaultRepository
 import com.passforge.app.security.KeystoreHelper
+import com.passforge.app.ui.theme.CyanAurora
+import com.passforge.app.ui.theme.GlassBanner
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.LocalBottomDockPadding
+import com.passforge.app.ui.theme.ProtonViolet
+import com.passforge.app.ui.theme.SuccessGreen
+import com.passforge.app.ui.theme.WarningAmber
+import com.passforge.app.ui.theme.glassChipColors
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportFormat
@@ -170,25 +180,31 @@ fun SettingsScreen(
         }
     }
 
+    val bottomDockPadding = LocalBottomDockPadding.current
+
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Settings & Git Sync") }) }
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings & Git Sync", fontWeight = FontWeight.Bold) },
+                colors = glassTopAppBarColors()
+            )
+        }
     ) { pad ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad)
-                .padding(16.dp)
+                .padding(top = pad.calculateTopPadding(), bottom = bottomDockPadding)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             statusBanner?.let {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(it, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.secondary)
-                }
+                GlassBanner(it)
             }
 
             // 1. Private Encrypted Git Sync
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Private Git Encrypted Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
@@ -276,7 +292,7 @@ fun SettingsScreen(
             }
 
             // 2. App Lock & Security
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("App Lock & Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -338,7 +354,7 @@ fun SettingsScreen(
             }
 
             // 3. Autofill, Passkeys & Clipboard
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = SuccessGreen) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Autofill, Passkeys & Clipboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     OutlinedButton(
@@ -404,7 +420,7 @@ fun SettingsScreen(
             }
 
             // 4. Email Alias Forwarding Relay
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = WarningAmber) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Email Alias Relay & Forwarding", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
@@ -526,7 +542,7 @@ fun SettingsScreen(
             }
 
             // 5. Import / Export, Alias Domain, Theme
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Import, Export & Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
@@ -593,6 +609,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = settings.themeMode == mode,
                                 onClick = { scope.launch { prefs.setThemeMode(mode) } },
+                                colors = glassChipColors(),
                                 label = { Text(mode.name) }
                             )
                         }
@@ -600,7 +617,7 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 

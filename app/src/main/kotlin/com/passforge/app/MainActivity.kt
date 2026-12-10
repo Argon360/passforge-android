@@ -4,6 +4,11 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,15 +17,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,7 +29,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.passforge.app.clipboard.ClipboardHelper
@@ -42,6 +44,9 @@ import com.passforge.app.ui.screens.ItemEditorScreen
 import com.passforge.app.ui.screens.SecurityCenterScreen
 import com.passforge.app.ui.screens.SettingsScreen
 import com.passforge.app.ui.screens.VaultsHomeScreen
+import com.passforge.app.ui.theme.FloatingGlassDock
+import com.passforge.app.ui.theme.GlassNavDestination
+import com.passforge.app.ui.theme.LiquidGlassRoot
 import com.passforge.app.ui.theme.PassForgeTheme
 import com.passforge.core.domain.ItemCategory
 import kotlinx.coroutines.launch
@@ -116,46 +121,53 @@ class MainActivity : FragmentActivity() {
             }
 
             PassForgeTheme(themeMode = settings.themeMode) {
-                when (val s = authState) {
-                    is VaultAuthState.Unlocked -> {
-                        var currentTab by remember { mutableIntStateOf(0) }
-                        var route by remember { mutableStateOf<AppRoute>(AppRoute.MainTabs) }
-                        var isPushingGit by remember { mutableStateOf(false) }
+                var currentTab by remember { mutableIntStateOf(0) }
+                var route by remember { mutableStateOf<AppRoute>(AppRoute.MainTabs) }
+                var isPushingGit by remember { mutableStateOf(false) }
+                var hideDockForModal by remember { mutableStateOf(false) }
 
-                        when (val r = route) {
-                            AppRoute.MainTabs -> {
-                                Scaffold(
-                                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                                    bottomBar = {
-                                        NavigationBar {
-                                            NavigationBarItem(
-                                                selected = currentTab == 0,
-                                                onClick = { currentTab = 0 },
-                                                icon = { Icon(Icons.Default.Lock, null) },
-                                                label = { Text("Vaults") }
-                                            )
-                                            NavigationBarItem(
-                                                selected = currentTab == 1,
-                                                onClick = { currentTab = 1 },
-                                                icon = { Icon(Icons.Default.Shield, null) },
-                                                label = { Text("Security") }
-                                            )
-                                            NavigationBarItem(
-                                                selected = currentTab == 2,
-                                                onClick = { currentTab = 2 },
-                                                icon = { Icon(Icons.Default.AutoAwesome, null) },
-                                                label = { Text("Generate") }
-                                            )
-                                            NavigationBarItem(
-                                                selected = currentTab == 3,
-                                                onClick = { currentTab = 3 },
-                                                icon = { Icon(Icons.Default.Settings, null) },
-                                                label = { Text("Settings") }
-                                            )
-                                        }
-                                    }
-                                ) { innerPad ->
-                                    Box(modifier = Modifier.fillMaxSize().padding(bottom = innerPad.calculateBottomPadding())) {
+                val showMainDock = authState is VaultAuthState.Unlocked && route is AppRoute.MainTabs && !hideDockForModal
+                val dockDestinations = remember {
+                    listOf(
+                        GlassNavDestination("Vaults", Icons.Default.Lock),
+                        GlassNavDestination("Security", Icons.Default.Shield),
+                        GlassNavDestination("Generate", Icons.Default.AutoAwesome),
+                        GlassNavDestination("Settings", Icons.Default.Settings)
+                    )
+                }
+
+                LiquidGlassRoot(
+                    bottomDockPadding = if (authState is VaultAuthState.Unlocked && route is AppRoute.MainTabs) 92.dp else 0.dp,
+                    overlay = {
+                        val isTabsScreen = authState is VaultAuthState.Unlocked && route is AppRoute.MainTabs
+                        if (isTabsScreen) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 90.dp)
+                            ) {
+                                SnackbarHost(snackbarHostState)
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = showMainDock,
+                            enter = fadeIn() + slideInVertically { it },
+                            exit = fadeOut() + slideOutVertically { it },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
+                            FloatingGlassDock(
+                                destinations = dockDestinations,
+                                selectedIndex = currentTab,
+                                onSelect = { currentTab = it }
+                            )
+                        }
+                    }
+                ) {
+                    when (val s = authState) {
+                        is VaultAuthState.Unlocked -> {
+                            when (val r = route) {
+                                AppRoute.MainTabs -> {
+                                    Box(modifier = Modifier.fillMaxSize()) {
                                         when (currentTab) {
                                             0 -> VaultsHomeScreen(
                                                 unlocked = s,
@@ -173,6 +185,7 @@ class MainActivity : FragmentActivity() {
                                                 onCopyQuickSecret = { label, value -> copyWithToast(label, value, true) },
                                                 onLockApp = { scope.launch { app.repository.lock() } },
                                                 isSyncingGit = isPushingGit,
+                                                onModalOverlayChanged = { hideDockForModal = it },
                                                 onPushToRepo = {
                                                     if (!isPushingGit) {
                                                         isPushingGit = true
@@ -237,7 +250,6 @@ class MainActivity : FragmentActivity() {
                                         }
                                     }
                                 }
-                            }
 
                             is AppRoute.ItemDetail -> {
                                 val item = s.items.find { it.id == r.itemId }
@@ -324,6 +336,7 @@ class MainActivity : FragmentActivity() {
                             }
                         )
                     }
+                }
                 }
             }
         }

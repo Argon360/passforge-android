@@ -37,7 +37,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
@@ -54,6 +54,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
@@ -66,6 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,7 +83,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.ui.theme.FloatingGlassFab
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.GlassIconOrb
+import com.passforge.app.ui.theme.LocalBottomDockPadding
+import com.passforge.app.ui.theme.LocalIsDarkTheme
 import com.passforge.app.ui.theme.categoryColor
+import com.passforge.app.ui.theme.glassChipColors
+import com.passforge.app.ui.theme.glassTextFieldColors
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.domain.Folder
 import com.passforge.core.domain.ItemCategory
 import com.passforge.core.domain.ItemContent
@@ -139,10 +149,13 @@ fun VaultsHomeScreen(
     onCopyQuickSecret: (String, String) -> Unit,
     onLockApp: () -> Unit,
     isSyncingGit: Boolean = false,
+    onModalOverlayChanged: (Boolean) -> Unit = {},
     onPushToRepo: () -> Unit = {}
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val isDark = LocalIsDarkTheme.current
+    val bottomDockPadding = LocalBottomDockPadding.current
 
     var selection by remember { mutableStateOf<VaultScopeSelection>(VaultScopeSelection.AllVaults) }
     var searchQuery by remember { mutableStateOf("") }
@@ -152,6 +165,10 @@ fun VaultsHomeScreen(
     var showCreateItemSheet by remember { mutableStateOf(false) }
     var showCreateVaultDialog by remember { mutableStateOf(false) }
     var createFolderForVault by remember { mutableStateOf<Pair<String, String?>?>(null) }
+
+    LaunchedEffect(drawerState.targetValue, drawerState.isOpen, showCreateItemSheet) {
+        onModalOverlayChanged(drawerState.isOpen || drawerState.targetValue == DrawerValue.Open || showCreateItemSheet)
+    }
 
     val primaryVaultId = unlocked.vaults.firstOrNull { it.isPrimary }?.id ?: unlocked.vaults.firstOrNull()?.id.orEmpty()
     val activeVaultId = when (val sel = selection) {
@@ -192,7 +209,9 @@ fun VaultsHomeScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(
+                drawerContainerColor = if (isDark) Color(0xF0131024) else Color(0xF5F6F8FF)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -316,14 +335,16 @@ fun VaultsHomeScreen(
         }
     ) {
         Scaffold(
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
+                    colors = glassTopAppBarColors(),
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Icon(Icons.Default.Menu, contentDescription = "Vaults")
                         }
                     },
-                    title = { Text(headerTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(headerTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                     actions = {
                         if (selection == VaultScopeSelection.Trash && filteredItems.isNotEmpty()) {
                             TextButton(onClick = onEmptyTrash) { Text("Empty") }
@@ -344,7 +365,7 @@ fun VaultsHomeScreen(
                         }
                         Box {
                             IconButton(onClick = { showSortMenu = true }) {
-                                Icon(Icons.Default.Sort, contentDescription = "Sort")
+                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
                             }
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                 ItemSortMode.entries.forEach { mode ->
@@ -363,16 +384,19 @@ fun VaultsHomeScreen(
             },
             floatingActionButton = {
                 if (selection != VaultScopeSelection.Trash && activeVaultId.isNotEmpty()) {
-                    FloatingActionButton(onClick = { showCreateItemSheet = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "New Item")
-                    }
+                    FloatingGlassFab(
+                        icon = Icons.Default.Add,
+                        contentDescription = "New Item",
+                        onClick = { showCreateItemSheet = true },
+                        modifier = Modifier.padding(bottom = bottomDockPadding)
+                    )
                 }
             }
         ) { pad ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(pad)
+                    .padding(top = pad.calculateTopPadding())
             ) {
                 OutlinedTextField(
                     value = searchQuery,
@@ -380,7 +404,8 @@ fun VaultsHomeScreen(
                     placeholder = { Text("Search items, URLs, usernames...") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = glassTextFieldColors(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -395,12 +420,16 @@ fun VaultsHomeScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = glassChipColors(),
                         label = { Text("All") }
                     )
                     ItemCategory.entries.forEach { cat ->
                         FilterChip(
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = glassChipColors(),
                             label = { Text(cat.name) }
                         )
                     }
@@ -463,7 +492,7 @@ fun VaultsHomeScreen(
                                 VaultItemRow(item = item, onClick = { onOpenItem(item.id) }, onCopyQuickSecret = onCopyQuickSecret)
                             }
                         }
-                        item { Spacer(Modifier.height(80.dp)) }
+                        item { Spacer(Modifier.height(bottomDockPadding + 92.dp)) }
                     }
                 }
             }
@@ -471,7 +500,10 @@ fun VaultsHomeScreen(
     }
 
     if (showCreateItemSheet) {
-        ModalBottomSheet(onDismissRequest = { showCreateItemSheet = false }) {
+        ModalBottomSheet(
+            onDismissRequest = { showCreateItemSheet = false },
+            containerColor = if (isDark) Color(0xF0151228) else Color(0xF5F7F9FF)
+        ) {
             Column(
                 modifier = Modifier
                     .padding(16.dp)
@@ -482,16 +514,15 @@ fun VaultsHomeScreen(
                 Spacer(Modifier.height(8.dp))
                 ItemCategory.entries.forEach { cat ->
                     ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(categoryColor(cat).copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(categoryIcon(cat), null, tint = categoryColor(cat), modifier = Modifier.size(20.dp))
-                            }
+                            GlassIconOrb(
+                                icon = categoryIcon(cat),
+                                accent = categoryColor(cat),
+                                size = 38.dp,
+                                iconSize = 20.dp,
+                                shape = CircleShape
+                            )
                         },
                         headlineContent = { Text(cat.name) },
                         modifier = Modifier
@@ -583,11 +614,11 @@ private fun VaultItemRow(
     }
     val hasTotp = (item.content as? ItemContent.Login)?.totpUri?.isNotBlank() == true
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp)
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        accentColor = accent,
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
@@ -595,15 +626,13 @@ private fun VaultItemRow(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(categoryIcon(item.content.category), null, tint = accent, modifier = Modifier.size(22.dp))
-            }
+            GlassIconOrb(
+                icon = categoryIcon(item.content.category),
+                accent = accent,
+                size = 44.dp,
+                iconSize = 22.dp,
+                shape = RoundedCornerShape(14.dp)
+            )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

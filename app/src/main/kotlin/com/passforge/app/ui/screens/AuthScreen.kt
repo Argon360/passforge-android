@@ -18,8 +18,8 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,9 +27,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -49,9 +50,14 @@ import androidx.fragment.app.FragmentActivity
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.security.KeystoreHelper
+import com.passforge.app.ui.theme.CyanAurora
 import com.passforge.app.ui.theme.DangerRed
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.GlassIconOrb
+import com.passforge.app.ui.theme.ProtonViolet
 import com.passforge.app.ui.theme.SuccessGreen
 import com.passforge.app.ui.theme.WarningAmber
+import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.core.security.PasswordScore
 import com.passforge.core.security.PasswordStrengthAnalyzer
 import com.passforge.core.sync.GitSyncConfig
@@ -66,23 +72,24 @@ fun AuthScreen(
     onUnlockPin: (pin: String, onResult: (Result<Unit>) -> Unit) -> Unit,
     onUnlockBiometric: (onResult: (Result<Unit>) -> Unit) -> Unit
 ) {
-    Scaffold { pad ->
+    Scaffold(containerColor = Color.Transparent) { pad ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(pad)
-                .padding(24.dp)
+                .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp)
+            GlassIconOrb(
+                icon = Icons.Default.Lock,
+                accent = ProtonViolet,
+                size = 72.dp,
+                iconSize = 34.dp,
+                shape = RoundedCornerShape(22.dp)
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = "PassForge",
                 style = MaterialTheme.typography.headlineMedium,
@@ -93,7 +100,7 @@ fun AuthScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
 
             when (authState) {
                 VaultAuthState.Loading -> CircularProgressIndicator()
@@ -120,11 +127,20 @@ private fun SetupContent(
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    TabRow(selectedTabIndex = tabIndex) {
-        Tab(selected = tabIndex == 0, onClick = { tabIndex = 0; errorMsg = null }, text = { Text("Create New") })
-        Tab(selected = tabIndex == 1, onClick = { tabIndex = 1; errorMsg = null }, text = { Text("Restore Git") })
-    }
-    Spacer(Modifier.height(16.dp))
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        accentColor = CyanAurora
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            PrimaryTabRow(
+                selectedTabIndex = tabIndex,
+                containerColor = Color.Transparent
+            ) {
+                Tab(selected = tabIndex == 0, onClick = { tabIndex = 0; errorMsg = null }, text = { Text("Create New") })
+                Tab(selected = tabIndex == 1, onClick = { tabIndex = 1; errorMsg = null }, text = { Text("Restore Git") })
+            }
+            Spacer(Modifier.height(16.dp))
 
     if (tabIndex == 0) {
         var vaultName by remember { mutableStateOf("Personal") }
@@ -151,6 +167,8 @@ private fun SetupContent(
                 onValueChange = { vaultName = it },
                 label = { Text("Primary Vault Name") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
@@ -158,6 +176,8 @@ private fun SetupContent(
                 onValueChange = { password = it },
                 label = { Text("Master Password (min 8 chars)") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showPw = !showPw }) {
@@ -179,6 +199,8 @@ private fun SetupContent(
                 onValueChange = { confirm = it },
                 label = { Text("Confirm Master Password") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = glassTextFieldColors(),
                 visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -273,6 +295,8 @@ private fun SetupContent(
                 Text(if (busy) "Cloning & Decrypting..." else "Restore from Private Git")
             }
         }
+        }
+    }
     }
 }
 
@@ -310,9 +334,13 @@ private fun LockedContent(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        accentColor = ProtonViolet
+    ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!useMasterMode && settings.hasPinConfigured) {
@@ -321,6 +349,8 @@ private fun LockedContent(
                     onValueChange = { if (it.length <= 12) pin = it },
                     label = { Text("Enter PIN Code") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -352,6 +382,8 @@ private fun LockedContent(
                     onValueChange = { masterPw = it },
                     label = { Text("Master Password") },
                     singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = glassTextFieldColors(),
                     visualTransformation = if (showPw) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         IconButton(onClick = { showPw = !showPw }) {
@@ -366,6 +398,8 @@ private fun LockedContent(
                         onValueChange = { extraPw = it },
                         label = { Text("Extra Password") },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = glassTextFieldColors(),
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )

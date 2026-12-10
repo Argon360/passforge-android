@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -41,12 +41,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.passforge.app.ui.theme.CyanAurora
 import com.passforge.app.ui.theme.DangerRed
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.LocalBottomDockPadding
+import com.passforge.app.ui.theme.ProtonViolet
 import com.passforge.app.ui.theme.SuccessGreen
 import com.passforge.app.ui.theme.WarningAmber
+import com.passforge.app.ui.theme.glassChipColors
+import com.passforge.app.ui.theme.glassTextFieldColors
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.domain.PasswordHistoryEntry
 import com.passforge.core.domain.SshKeyType
@@ -76,16 +84,26 @@ fun GeneratorScreen(
     onProvisionRelayAlias: (suspend (String) -> Result<String>)? = null
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    val bottomDockPadding = LocalBottomDockPadding.current
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Generators") }) }
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text("Generators", fontWeight = FontWeight.Bold) },
+                colors = glassTopAppBarColors()
+            )
+        }
     ) { pad ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad)
+                .padding(top = pad.calculateTopPadding(), bottom = bottomDockPadding)
         ) {
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color.Transparent
+            ) {
                 Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Password") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("User / Alias") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("SSH Key") })
@@ -95,7 +113,7 @@ fun GeneratorScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -105,6 +123,7 @@ fun GeneratorScreen(
                     2 -> SshKeyTab(onCopy)
                     3 -> PasswordHistoryTab(passwordHistory, onCopy, onClearHistory)
                 }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -142,16 +161,18 @@ private fun PasswordGeneratorTab(
         FilterChip(
             selected = !memorableMode,
             onClick = { memorableMode = false; generated = generateNext() },
+            colors = glassChipColors(),
             label = { Text("Random") }
         )
         FilterChip(
             selected = memorableMode,
             onClick = { memorableMode = true; generated = generateNext() },
+            colors = glassChipColors(),
             label = { Text("Memorable Passphrase") }
         )
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), accentColor = color) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = generated,
@@ -233,6 +254,7 @@ private fun PasswordGeneratorTab(
                 FilterChip(
                     selected = separator == sep,
                     onClick = { separator = sep; generated = generateNext() },
+                    colors = glassChipColors(),
                     label = { Text(sep.name) }
                 )
             }
@@ -256,7 +278,7 @@ private fun UsernameAliasTab(
     var relayBusy by remember { mutableStateOf(false) }
     var relayStatus by remember { mutableStateOf<String?>(null) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Username Generator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(username, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
@@ -271,7 +293,7 @@ private fun UsernameAliasTab(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = CyanAurora) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Email Alias Generator", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (relayProvider != AliasRelayProvider.LocalOnly && hasRelayToken) {
@@ -287,8 +309,8 @@ private fun UsernameAliasTab(
                     color = WarningAmber
                 )
             }
-            OutlinedTextField(value = aliasHint, onValueChange = { aliasHint = it }, label = { Text("Prefix / Site hint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = aliasDomain, onValueChange = { aliasDomain = it }, label = { Text("Alias Domain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = aliasHint, onValueChange = { aliasHint = it }, label = { Text("Prefix / Site hint") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = aliasDomain, onValueChange = { aliasDomain = it }, label = { Text("Alias Domain") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.fillMaxWidth())
             Text(generatedAlias, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
             relayStatus?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -334,14 +356,14 @@ private fun SshKeyTab(onCopy: (String, String, Boolean) -> Unit) {
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SshKeyType.entries.forEach { type ->
-            FilterChip(selected = keyType == type, onClick = { keyType = type }, label = { Text(type.name) })
+            FilterChip(selected = keyType == type, onClick = { keyType = type }, colors = glassChipColors(), label = { Text(type.name) })
         }
     }
-    OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Comment") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Comment") }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = glassTextFieldColors(), modifier = Modifier.fillMaxWidth())
     Button(onClick = { pair = SshKeyGenerator.generate(keyType, comment) }, modifier = Modifier.fillMaxWidth()) {
         Text("Generate ${keyType.name} Keypair")
     }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = SuccessGreen) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Fingerprint: ${pair.fingerprint}", style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
             Text("Public Key", fontWeight = FontWeight.Bold)
@@ -381,7 +403,7 @@ private fun PasswordHistoryTab(
         Text("No generated password history yet.")
     } else {
         entries.forEach { entry ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+            GlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                 Row(
                     modifier = Modifier.padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,

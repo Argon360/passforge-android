@@ -42,8 +42,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.ui.theme.GlassCard
+import com.passforge.app.ui.theme.ProtonViolet
+import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.alias.RelayAliasResult
 import com.passforge.core.domain.AddressDetails
@@ -241,12 +246,14 @@ fun ItemEditorScreen(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = glassTopAppBarColors(),
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
-                title = { Text(if (existingItem == null) "New ${category.name}" else "Edit ${category.name}") },
+                title = { Text(if (existingItem == null) "New ${category.name}" else "Edit ${category.name}", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { buildAndSave() }) {
                         Icon(Icons.Default.Check, "Save")
@@ -534,7 +541,7 @@ private fun <T : Enum<T>> EnumDropdown(
 
 @Composable
 private fun CustomFieldsEditor(fields: MutableList<CustomField>) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), accentColor = ProtonViolet) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
