@@ -20,14 +20,18 @@ Most password managers lock useful features like TOTP authenticators, security a
 ## Download & Usage
 
 - **Download APK:** Grab the latest signed release from [Releases](https://github.com/Argon360/passforge-android/releases/latest).
-- **User Guide:** See [USER_MANUAL.md](USER_MANUAL.md) for setup, autofill, backups, and private Git sync instructions.
-- **Changelog:** See [CHANGELOG.md](CHANGELOG.md) for version history.
+- **Documentation & Reports Hub:** See [`docs/`](docs/README.md) for the full documentation set:
+  - [User Manual](docs/USER_MANUAL.md) (also mirrored in [USER_MANUAL.md](USER_MANUAL.md))
+  - [Architecture & Security Design](docs/ARCHITECTURE.md)
+  - [Version Log](docs/VERSION_LOG.md) & [CHANGELOG.md](CHANGELOG.md)
+  - [Bug Audit & Hardening Report](docs/BUG_AUDIT_REPORT.md)
+  - [Test & Lint Verification Report](docs/TEST_AND_LINT_REPORT.md)
 
 ## Building from Source
 
-The repository is organized into two Gradle modules: `:core` (cryptography, models, generators, sync, import/export) and `:app` (Android UI, storage, autofill, and credential provider).
+The repository is organized into three Gradle modules: `:core` (cryptography, models, generators, sync, import/export), `:cli` (JVM companion CLI), and `:app` (Android UI, storage, autofill, and credential provider).
 
 ```bash
-./gradlew :core:test
-./gradlew :app:assembleDebug
+./gradlew :core:test :cli:test :app:testDebugUnitTest
+./gradlew :app:lintDebug :app:assembleDebug
 ```
