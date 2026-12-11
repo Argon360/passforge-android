@@ -11,3 +11,6 @@
 *.jks
 *.keystore
 !debug.keystore
+/keystore/
+keystore.pass
+/local-reports/
