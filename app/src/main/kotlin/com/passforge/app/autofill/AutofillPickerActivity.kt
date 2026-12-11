@@ -59,6 +59,8 @@ class AutofillPickerActivity : FragmentActivity() {
         val app = application as PassForgeApp
         val repo = app.repository
 
+        val targetPkg = intent.getStringExtra(EXTRA_PACKAGE)
+        val targetDomain = intent.getStringExtra(EXTRA_DOMAIN)
         val usernameId: AutofillId? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(EXTRA_USERNAME_ID, AutofillId::class.java)
         } else {
@@ -91,13 +93,18 @@ class AutofillPickerActivity : FragmentActivity() {
                 when (val s = authState) {
                     is VaultAuthState.Unlocked -> {
                         var query by remember { mutableStateOf("") }
-                        val logins = remember(s.items, query) {
+                        val matchedIds = remember(s.items, targetPkg, targetDomain) {
+                            repo.findAutofillMatches(targetPkg, targetDomain).map { it.id }.toSet()
+                        }
+                        val logins = remember(s.items, query, matchedIds) {
                             s.items.filter { !it.isTrashed && it.content is ItemContent.Login }
                                 .filter {
                                     query.isBlank() || it.title.contains(query, ignoreCase = true) ||
                                         (it.content as ItemContent.Login).email.contains(query, ignoreCase = true) ||
-                                        (it.content as ItemContent.Login).username.contains(query, ignoreCase = true)
+                                        (it.content as ItemContent.Login).username.contains(query, ignoreCase = true) ||
+                                        (it.content as ItemContent.Login).websites.any { w -> w.contains(query, ignoreCase = true) }
                                 }
+                                .sortedByDescending { it.id in matchedIds }
                         }
                         Scaffold(
                             containerColor = Color.Transparent,
@@ -125,7 +132,8 @@ class AutofillPickerActivity : FragmentActivity() {
                                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                                     items(logins, key = { it.id }) { item ->
                                         val login = item.content as ItemContent.Login
-                                        val sub = login.email.ifBlank { login.username }.ifBlank { "No username" }
+                                        val baseSub = login.email.ifBlank { login.username }.ifBlank { "No username" }
+                                        val sub = if (item.id in matchedIds) "Matches • $baseSub" else baseSub
                                         ListItem(
                                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                             headlineContent = { Text(item.title) },

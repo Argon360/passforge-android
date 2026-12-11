@@ -451,4 +451,34 @@ class PassForgeTransferAndSyncTest {
             if (extraVault != null) repo.deleteVault(extraVault.id)
         }
     }
+
+    @Test
+    fun autofillSettingsUiAndParserBehaviorWork() {
+        composeRule.onNodeWithText("Settings").performClick()
+        composeRule.onNodeWithText("Autofill & Clipboard").performClick()
+        composeRule.onNodeWithText("Set PassForge as Android Autofill Service").assertIsDisplayed()
+        composeRule.onNodeWithText("Using Google Chrome?", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Vaults").performClick()
+
+        val fakeId = android.view.autofill.AutofillId::class.java
+        assertTrue(com.passforge.app.autofill.AutofillStructureParser.shouldUseFocusFallback(
+            hasUsername = false,
+            hasPassword = false,
+            hasCardNumber = false,
+            isManualRequest = true,
+            domain = null,
+            hasFocus = false
+        ))
+        assertEquals(
+            com.passforge.app.autofill.AutofillFieldRole.USERNAME,
+            com.passforge.app.autofill.AutofillStructureParser.classifyField(
+                hints = emptyList(),
+                inputType = android.text.InputType.TYPE_CLASS_TEXT,
+                htmlAttrs = mapOf("id" to "identifierId"),
+                textHint = "identifierid"
+            )
+        )
+        assertFalse(fakeId.name.isBlank())
+    }
 }

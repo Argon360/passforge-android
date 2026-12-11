@@ -2,6 +2,13 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.9] - 2026-12-11
+
+### Fixed
+- **Android 13–15 Autofill Popups & Inline Suggestions:** Added Fill Dialog presentations (`FLAG_SUPPORTS_FILL_DIALOG` with `setFillDialogTriggerIds` + `setDialogPresentation`), wildcard `Field.Builder.setFilter` patterns so suggestions remain visible when fields contain pre-filled/typed text, `PendingIntent.FLAG_IMMUTABLE` compatibility, strict `maxSuggestionCount` & `inlinePresentationSpecs` slot tracking with app icons/content descriptions, and reliable manual long-press (`FLAG_MANUAL_REQUEST`) + browser focused-field fallbacks.
+- **2-Step & Unlabeled Login Field Detection:** Expanded `AutofillStructureParser` to match two-step login pages (such as Google `identifierId` / `"account"` / `"identifier"` / `"passwd"` / `"pwd"` / `"passcode"`), `placeholder` / `aria-label` HTML attributes, and unpaired text + password node sequences in apps and WebViews.
+- **Autofill Picker & Live Status Feedback:** Sorted matching logins to the top of `AutofillPickerActivity`, added live `AutofillManager.hasEnabledAutofillServices()` status refresh on resume in **Settings -> Autofill & Clipboard**, and documented the Chrome *"Autofill using another service"* toggle.
+
 ## [1.0.8] - 2026-12-10
 
 ### Added

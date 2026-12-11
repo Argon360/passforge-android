@@ -59,7 +59,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.view.autofill.AutofillManager
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.AppPreferences
 import com.passforge.app.data.PassForgeSettings
@@ -478,6 +483,30 @@ fun SettingsScreen(
                 }
 
                 SettingsSection.Autofill -> {
+                    val autofillManager = remember { context.getSystemService(AutofillManager::class.java) }
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    var isAutofillActive by remember {
+                        mutableStateOf(autofillManager?.hasEnabledAutofillServices() == true)
+                    }
+                    DisposableEffect(lifecycleOwner, autofillManager) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_RESUME) {
+                                isAutofillActive = autofillManager?.hasEnabledAutofillServices() == true
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+
+                    GlassBanner(
+                        text = if (isAutofillActive) {
+                            "PassForge is active as your Android Autofill Service."
+                        } else {
+                            "PassForge is not active yet — tap 'Set PassForge as Android Autofill Service' below to turn it on."
+                        },
+                        accent = if (isAutofillActive) SuccessGreen else MaterialTheme.colorScheme.error
+                    )
+
                     SettingsSectionHeader("System Services")
                     SettingsGroupCard {
                         SettingsActionRow(
@@ -518,6 +547,13 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    Text(
+                        "Using Google Chrome? Open Chrome > Settings > Autofill services, select \"Autofill using another service\", and restart Chrome.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
 
                     SettingsSectionHeader("Behavior")
                     SettingsGroupCard {

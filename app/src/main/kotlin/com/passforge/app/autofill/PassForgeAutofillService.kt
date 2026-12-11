@@ -2,8 +2,8 @@ package com.passforge.app.autofill
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
-import android.app.assist.AssistStructure
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
@@ -17,20 +17,23 @@ import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
+import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import com.passforge.app.PassForgeApp
-import com.passforge.app.clipboard.ClipboardHelper
+import com.passforge.app.R
 import com.passforge.app.data.VaultAuthState
 import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.VaultItem
-import com.passforge.core.totp.TotpEngine
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.util.regex.Pattern
 
 class PassForgeAutofillService : AutofillService() {
+
+    private val matchAllFilter: Pattern by lazy { Pattern.compile(".*", Pattern.DOTALL) }
 
     override fun onFillRequest(
         request: FillRequest,
@@ -43,8 +46,9 @@ class PassForgeAutofillService : AutofillService() {
             return
         }
 
-        val parsed = AutofillStructureParser.parse(structure)
-        if (!parsed.hasLoginFields && !parsed.hasCardFields && !parsed.hasIdentityFields) {
+        val isManual = (request.flags and FillRequest.FLAG_MANUAL_REQUEST) != 0
+        val parsed = AutofillStructureParser.parse(structure, isManualRequest = isManual)
+        if (parsed.allIds.isEmpty()) {
             callback.onSuccess(null)
             return
         }
@@ -56,27 +60,45 @@ class PassForgeAutofillService : AutofillService() {
         val responseBuilder = FillResponse.Builder()
 
         val authState = repo.authState.value
-        val inlineSpec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            request.inlineSuggestionsRequest?.inlinePresentationSpecs?.firstOrNull()
-        } else null
+        val inlineReq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
+        val inlineSpecs = inlineReq?.inlinePresentationSpecs.orEmpty()
+        val maxInline = inlineReq?.maxSuggestionCount ?: 0
+        var inlineUsed = 0
+        fun nextInlineSpec(): android.widget.inline.InlinePresentationSpec? {
+            if (inlineUsed >= maxInline || inlineSpecs.isEmpty()) return null
+            val spec = inlineSpecs.getOrNull(inlineUsed) ?: inlineSpecs.lastOrNull()
+            inlineUsed++
+            return spec
+        }
+
+        val supportsFillDialog = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            (request.flags and FillRequest.FLAG_SUPPORTS_FILL_DIALOG) != 0
+        if (supportsFillDialog && parsed.allIds.isNotEmpty()) {
+            responseBuilder.setFillDialogTriggerIds(*parsed.allIds.toTypedArray())
+            responseBuilder.setShowFillDialogIcon(true)
+        }
+
+        val primaryUsernameId = parsed.effectiveUsernameOrFocusId
 
         if (authState !is VaultAuthState.Unlocked) {
             val unlockIntent = Intent(this, AutofillPickerActivity::class.java).apply {
                 putExtra(AutofillPickerActivity.EXTRA_PACKAGE, parsed.packageName)
                 putExtra(AutofillPickerActivity.EXTRA_DOMAIN, parsed.webDomain)
-                putExtra(AutofillPickerActivity.EXTRA_USERNAME_ID, parsed.usernameId)
+                putExtra(AutofillPickerActivity.EXTRA_USERNAME_ID, primaryUsernameId)
                 putExtra(AutofillPickerActivity.EXTRA_PASSWORD_ID, parsed.passwordId)
             }
             val pending = PendingIntent.getActivity(
                 this,
                 1001,
                 unlockIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val presentation = createTextPresentation("Unlock PassForge", "Tap to unlock & autofill")
-            val inline = createInlinePresentation(inlineSpec, pending, "Unlock PassForge")
+            val inline = createInlinePresentation(nextInlineSpec(), pending, "Unlock PassForge")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val presBuilder = Presentations.Builder().setMenuPresentation(presentation)
+                val presBuilder = Presentations.Builder()
+                    .setMenuPresentation(presentation)
+                    .setDialogPresentation(presentation)
                 inline?.let { presBuilder.setInlinePresentation(it) }
                 responseBuilder.setAuthentication(
                     parsed.allIds.toTypedArray(),
@@ -88,7 +110,8 @@ class PassForgeAutofillService : AutofillService() {
                 responseBuilder.setAuthentication(
                     parsed.allIds.toTypedArray(),
                     pending.intentSender,
-                    presentation
+                    presentation,
+                    inline
                 )
             }
             callback.onSuccess(responseBuilder.build())
@@ -96,44 +119,50 @@ class PassForgeAutofillService : AutofillService() {
         }
 
         var datasetCount = 0
-        if (parsed.hasLoginFields) {
+        if (parsed.hasLoginFields || parsed.focusedId != null) {
             val matches = repo.findAutofillMatches(parsed.packageName, parsed.webDomain)
             matches.take(8).forEachIndexed { idx, item ->
                 val login = item.content as ItemContent.Login
                 val sub = login.email.ifBlank { login.username }.ifBlank { "Login" }
-                val ds = buildLoginDataset(item, login, parsed, inlineSpec, idx, sub)
+                val spec = nextInlineSpec()
+                val ds = buildLoginDataset(item, login, parsed, spec, idx, sub)
                 if (ds != null) {
                     responseBuilder.addDataset(ds)
                     datasetCount++
                 }
             }
 
-            // Always offer "Search PassForge..." picker dataset
+            // Always offer "Open PassForge" picker dataset so users can choose any stored credential
             val pickerIntent = Intent(this, AutofillPickerActivity::class.java).apply {
                 putExtra(AutofillPickerActivity.EXTRA_PACKAGE, parsed.packageName)
                 putExtra(AutofillPickerActivity.EXTRA_DOMAIN, parsed.webDomain)
-                putExtra(AutofillPickerActivity.EXTRA_USERNAME_ID, parsed.usernameId)
+                putExtra(AutofillPickerActivity.EXTRA_USERNAME_ID, primaryUsernameId)
                 putExtra(AutofillPickerActivity.EXTRA_PASSWORD_ID, parsed.passwordId)
             }
             val pendingPicker = PendingIntent.getActivity(
                 this,
                 2002,
                 pickerIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val pres = createTextPresentation("Open PassForge", "Search all logins")
-            val inline = createInlinePresentation(inlineSpec, pendingPicker, "PassForge...")
+            val inline = createInlinePresentation(nextInlineSpec(), pendingPicker, "PassForge...")
             val pickerDs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val pBuilder = Presentations.Builder().setMenuPresentation(pres)
+                val pBuilder = Presentations.Builder()
+                    .setMenuPresentation(pres)
+                    .setDialogPresentation(pres)
                 inline?.let { pBuilder.setInlinePresentation(it) }
                 Dataset.Builder(pBuilder.build()).apply {
-                    parsed.allIds.forEach { setField(it, Field.Builder().build()) }
+                    parsed.allIds.forEach {
+                        setField(it, Field.Builder().setFilter(matchAllFilter).build())
+                    }
                     setAuthentication(pendingPicker.intentSender)
                 }.build()
             } else {
                 @Suppress("DEPRECATION")
                 Dataset.Builder(pres).apply {
                     parsed.allIds.forEach { setValue(it, null) }
+                    inline?.let { setInlinePresentation(it) }
                     setAuthentication(pendingPicker.intentSender)
                 }.build()
             }
@@ -144,7 +173,7 @@ class PassForgeAutofillService : AutofillService() {
         if (parsed.hasCardFields) {
             repo.findCreditCards().take(4).forEachIndexed { idx, item ->
                 val card = item.content as ItemContent.CreditCard
-                val ds = buildCardDataset(item, card, parsed, inlineSpec, idx)
+                val ds = buildCardDataset(item, card, parsed, nextInlineSpec(), idx)
                 if (ds != null) {
                     responseBuilder.addDataset(ds)
                     datasetCount++
@@ -155,7 +184,7 @@ class PassForgeAutofillService : AutofillService() {
         if (parsed.hasIdentityFields) {
             repo.findIdentities().take(4).forEachIndexed { idx, item ->
                 val identity = item.content as ItemContent.Identity
-                val ds = buildIdentityDataset(item, identity, parsed, inlineSpec, idx)
+                val ds = buildIdentityDataset(item, identity, parsed, nextInlineSpec(), idx)
                 if (ds != null) {
                     responseBuilder.addDataset(ds)
                     datasetCount++
@@ -164,7 +193,7 @@ class PassForgeAutofillService : AutofillService() {
         }
 
         if (settings.autosavePromptEnabled && parsed.hasLoginFields && parsed.passwordId != null) {
-            val saveIds = listOfNotNull(parsed.usernameId, parsed.passwordId).toTypedArray()
+            val saveIds = listOfNotNull(primaryUsernameId, parsed.passwordId).toTypedArray()
             val saveInfo = SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, saveIds)
                 .setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
                 .build()
@@ -211,17 +240,18 @@ class PassForgeAutofillService : AutofillService() {
             this,
             3000 + idx,
             Intent(this, AutofillPickerActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val inline = createInlinePresentation(inlineSpec, pending, "${item.title} ($subtitle)")
 
         var hasAnyField = false
-        if (parsed.usernameId != null && userVal.isNotBlank()) {
-            setField(builder, parsed.usernameId, AutofillValue.forText(userVal), pres, inline)
+        val uId = parsed.effectiveUsernameOrFocusId
+        if (uId != null && userVal.isNotBlank()) {
+            setField(builder, uId, AutofillValue.forText(userVal), pres, inline, matchAllFilter)
             hasAnyField = true
         }
         if (parsed.passwordId != null && login.password.isNotBlank()) {
-            setField(builder, parsed.passwordId, AutofillValue.forText(login.password), pres, inline)
+            setField(builder, parsed.passwordId, AutofillValue.forText(login.password), pres, inline, matchAllFilter)
             hasAnyField = true
         }
         if (!hasAnyField) return null
@@ -242,33 +272,33 @@ class PassForgeAutofillService : AutofillService() {
             this,
             4000 + idx,
             Intent(this, AutofillPickerActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val inline = createInlinePresentation(inlineSpec, pending, "${item.title} ••••$last4")
         var hasAny = false
         if (parsed.cardNumberId != null && card.number.isNotBlank()) {
-            setField(builder, parsed.cardNumberId, AutofillValue.forText(card.number), pres, inline)
+            setField(builder, parsed.cardNumberId, AutofillValue.forText(card.number), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.cardHolderId != null && card.cardHolder.isNotBlank()) {
-            setField(builder, parsed.cardHolderId, AutofillValue.forText(card.cardHolder), pres, inline)
+            setField(builder, parsed.cardHolderId, AutofillValue.forText(card.cardHolder), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.cardCvvId != null && card.cvv.isNotBlank()) {
-            setField(builder, parsed.cardCvvId, AutofillValue.forText(card.cvv), pres, inline)
+            setField(builder, parsed.cardCvvId, AutofillValue.forText(card.cvv), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.cardExpiryId != null && card.expirationDate.isNotBlank()) {
-            setField(builder, parsed.cardExpiryId, AutofillValue.forText(card.expirationDate), pres, inline)
+            setField(builder, parsed.cardExpiryId, AutofillValue.forText(card.expirationDate), pres, inline, matchAllFilter)
             hasAny = true
         }
         val expParts = card.expirationDate.split('/', '-').map { it.trim() }
         if (parsed.cardExpMonthId != null && expParts.size >= 2 && expParts[0].isNotBlank()) {
-            setField(builder, parsed.cardExpMonthId, AutofillValue.forText(expParts[0]), pres, inline)
+            setField(builder, parsed.cardExpMonthId, AutofillValue.forText(expParts[0]), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.cardExpYearId != null && expParts.size >= 2 && expParts[1].isNotBlank()) {
-            setField(builder, parsed.cardExpYearId, AutofillValue.forText(expParts[1]), pres, inline)
+            setField(builder, parsed.cardExpYearId, AutofillValue.forText(expParts[1]), pres, inline, matchAllFilter)
             hasAny = true
         }
         return if (hasAny) builder.build() else null
@@ -288,32 +318,32 @@ class PassForgeAutofillService : AutofillService() {
             this,
             5000 + idx,
             Intent(this, AutofillPickerActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val inline = createInlinePresentation(inlineSpec, pending, sub)
         var hasAny = false
         if (parsed.identityNameId != null && identity.personal.fullName.isNotBlank()) {
-            setField(builder, parsed.identityNameId, AutofillValue.forText(identity.personal.fullName), pres, inline)
+            setField(builder, parsed.identityNameId, AutofillValue.forText(identity.personal.fullName), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.usernameId != null && identity.personal.email.isNotBlank()) {
-            setField(builder, parsed.usernameId, AutofillValue.forText(identity.personal.email), pres, inline)
+            setField(builder, parsed.usernameId, AutofillValue.forText(identity.personal.email), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.identityPhoneId != null && identity.personal.phoneNumber.isNotBlank()) {
-            setField(builder, parsed.identityPhoneId, AutofillValue.forText(identity.personal.phoneNumber), pres, inline)
+            setField(builder, parsed.identityPhoneId, AutofillValue.forText(identity.personal.phoneNumber), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.identityAddressId != null && identity.address.streetAddress.isNotBlank()) {
-            setField(builder, parsed.identityAddressId, AutofillValue.forText(identity.address.streetAddress), pres, inline)
+            setField(builder, parsed.identityAddressId, AutofillValue.forText(identity.address.streetAddress), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.identityCityId != null && identity.address.city.isNotBlank()) {
-            setField(builder, parsed.identityCityId, AutofillValue.forText(identity.address.city), pres, inline)
+            setField(builder, parsed.identityCityId, AutofillValue.forText(identity.address.city), pres, inline, matchAllFilter)
             hasAny = true
         }
         if (parsed.identityPostalId != null && identity.address.zipOrPostalCode.isNotBlank()) {
-            setField(builder, parsed.identityPostalId, AutofillValue.forText(identity.address.zipOrPostalCode), pres, inline)
+            setField(builder, parsed.identityPostalId, AutofillValue.forText(identity.address.zipOrPostalCode), pres, inline, matchAllFilter)
             hasAny = true
         }
         return if (hasAny) builder.build() else null
@@ -321,21 +351,31 @@ class PassForgeAutofillService : AutofillService() {
 
     private fun setField(
         builder: Dataset.Builder,
-        id: android.view.autofill.AutofillId,
+        id: AutofillId,
         value: AutofillValue,
         pres: RemoteViews,
-        inline: InlinePresentation?
+        inline: InlinePresentation?,
+        filter: Pattern? = null
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val pBuilder = Presentations.Builder().setMenuPresentation(pres)
+            val pBuilder = Presentations.Builder()
+                .setMenuPresentation(pres)
+                .setDialogPresentation(pres)
             inline?.let { pBuilder.setInlinePresentation(it) }
-            builder.setField(
-                id,
-                Field.Builder().setValue(value).setPresentations(pBuilder.build()).build()
-            )
+            val fieldBuilder = Field.Builder()
+                .setValue(value)
+                .setPresentations(pBuilder.build())
+            if (filter != null) fieldBuilder.setFilter(filter)
+            builder.setField(id, fieldBuilder.build())
         } else {
             @Suppress("DEPRECATION")
-            builder.setValue(id, value, pres)
+            if (filter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inline != null) {
+                builder.setValue(id, value, filter, pres, inline)
+            } else if (filter != null) {
+                builder.setValue(id, value, filter, pres)
+            } else {
+                builder.setValue(id, value, pres)
+            }
         }
     }
 
@@ -356,6 +396,8 @@ class PassForgeAutofillService : AutofillService() {
             if (!UiVersions.getVersions(spec.style).contains(UiVersions.INLINE_UI_VERSION_1)) return null
             val slice = InlineSuggestionUi.newContentBuilder(pendingIntent)
                 .setTitle(label)
+                .setStartIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                .setContentDescription(label)
                 .build()
                 .slice
             InlinePresentation(slice, spec, false)
