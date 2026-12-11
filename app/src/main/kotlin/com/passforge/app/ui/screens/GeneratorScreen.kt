@@ -1,5 +1,6 @@
 package com.passforge.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -250,13 +251,16 @@ private fun PasswordGeneratorTab(
             Text("Include numbers")
         }
         Text("Word Separator", style = MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(WordSeparator.Hyphen, WordSeparator.Underscore, WordSeparator.Period, WordSeparator.Space).forEach { sep ->
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            WordSeparator.entries.forEach { sep ->
                 FilterChip(
                     selected = separator == sep,
                     onClick = { separator = sep; generated = generateNext() },
                     colors = glassChipColors(),
-                    label = { Text(sep.name) }
+                    label = { Text(sep.label) }
                 )
             }
         }
@@ -274,8 +278,8 @@ private fun UsernameAliasTab(
     val scope = rememberCoroutineScope()
     var username by remember { mutableStateOf(UsernameGenerator.generateUsername()) }
     var aliasHint by remember { mutableStateOf("shopping") }
-    var aliasDomain by remember { mutableStateOf(defaultDomain) }
-    var generatedAlias by remember { mutableStateOf(UsernameGenerator.generateAliasEmail("shopping", defaultDomain)) }
+    var aliasDomain by remember(defaultDomain) { mutableStateOf(defaultDomain) }
+    var generatedAlias by remember(defaultDomain) { mutableStateOf(UsernameGenerator.generateAliasEmail("shopping", defaultDomain)) }
     var relayBusy by remember { mutableStateOf(false) }
     var relayStatus by remember { mutableStateOf<String?>(null) }
 

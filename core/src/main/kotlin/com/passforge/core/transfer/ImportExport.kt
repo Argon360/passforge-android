@@ -231,6 +231,12 @@ object ImportExportEngine {
             return ResolvedPayload(entry.first, stripBom(entry.second))
         }
         require(rawBytes.size <= MAX_TEXT_BYTES) { "Text file exceeds 25 MiB limit" }
+        val text = decodeTextBytes(rawBytes)
+        require(text.isNotBlank()) { "Selected file has no readable content" }
+        return ResolvedPayload(fileName, text)
+    }
+
+    private fun decodeTextBytes(rawBytes: ByteArray): String {
         val decoded = when {
             rawBytes.size >= 2 && rawBytes[0] == 0xFF.toByte() && rawBytes[1] == 0xFE.toByte() ->
                 String(rawBytes, 2, rawBytes.size - 2, Charsets.UTF_16LE)
@@ -238,9 +244,7 @@ object ImportExportEngine {
                 String(rawBytes, 2, rawBytes.size - 2, Charsets.UTF_16BE)
             else -> rawBytes.decodeToString()
         }
-        val text = stripBom(decoded)
-        require(text.isNotBlank()) { "Selected file has no readable content" }
-        return ResolvedPayload(fileName, text)
+        return stripBom(decoded)
     }
 
     private fun isKdbxMagic(bytes: ByteArray): Boolean =
@@ -285,7 +289,7 @@ object ImportExportEngine {
                             }
                             out.write(buf, 0, n)
                         }
-                        candidates.add(entry.name to out.toByteArray().decodeToString())
+                        candidates.add(entry.name to decodeTextBytes(out.toByteArray()))
                     }
                 }
                 zis.closeEntry()
@@ -1121,7 +1125,15 @@ object ImportExportEngine {
                     currentRow.clear()
                     cell.setLength(0)
                 }
-                ch == '\r' -> Unit
+                ch == '\r' -> {
+                    currentRow.add(cell.toString())
+                    rows.add(currentRow.toList())
+                    currentRow.clear()
+                    cell.setLength(0)
+                    if (i + 1 < input.length && input[i + 1] == '\n') {
+                        i++
+                    }
+                }
                 else -> cell.append(ch)
             }
             i++

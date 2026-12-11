@@ -106,7 +106,6 @@ import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportExportEngine
 import com.passforge.core.transfer.ImportFormat
 import kotlinx.coroutines.launch
-import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
@@ -292,7 +291,7 @@ fun SettingsScreen(
                         SettingsNavRow(
                             icon = Icons.Default.Lock,
                             title = "Security & App Lock",
-                            subtitle = "${settings.appLockMode.name} • Auto-lock ${formatTimeoutLabel(settings.autoLockSeconds)}",
+                            subtitle = "${settings.appLockMode.name} • Auto-lock ${formatAutoLockLabel(settings.autoLockSeconds)}",
                             onClick = { sectionName = SettingsSection.Security.name }
                         )
                         SettingsInsetDivider()
@@ -536,7 +535,7 @@ fun SettingsScreen(
                                     repo.suppressNextAutoLock()
                                     runCatching {
                                         context.startActivity(
-                                            Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply {
+                                            Intent("android.settings.CREDENTIAL_PROVIDER").apply {
                                                 data = Uri.parse("package:${context.packageName}")
                                             }
                                         )
@@ -1288,11 +1287,7 @@ fun SettingsScreen(
                             )
                             parsed.fold(
                                 onSuccess = { res ->
-                                    val encJson = ImportExportEngine.exportJson(res.bundle)
-                                    val tempUri = Uri.fromFile(
-                                        File(context.cacheDir, "paste_import.json").apply { writeText(encJson) }
-                                    )
-                                    repo.importFromUri(tempUri, primaryVaultId)
+                                    repo.importPlainBundle(res.bundle, primaryVaultId, res.format.displayName)
                                         .onSuccess {
                                             showPasteImportDialog = false
                                             publishStatus(it, isTransfer = true, isError = false)
@@ -1468,6 +1463,11 @@ private fun SettingsSwitchRow(
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
+}
+
+private fun formatAutoLockLabel(seconds: Int): String = when (seconds) {
+    0 -> "Immediate"
+    else -> formatTimeoutLabel(seconds)
 }
 
 private fun formatTimeoutLabel(seconds: Int): String = when (seconds) {

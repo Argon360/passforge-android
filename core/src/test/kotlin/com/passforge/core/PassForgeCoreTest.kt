@@ -907,4 +907,77 @@ class PassForgeCoreTest {
         assertEquals(1, conflicts.size)
         assertEquals(staleLogin.id, conflicts.single().itemId)
     }
+
+    @Test
+    fun `regression checks for cr csv yyyy-mm card expiry migration plus and stale sync cleanup`() {
+        // 1. Standalone \r CSV line endings & UTF-16 ZIP support
+        val crCsv = "title,url,username,password\rSiteA,https://a.example,alice,PassA#1\rSiteB,https://b.example,bob,PassB#2"
+        val csvItems = ImportExportEngine.importCsv(crCsv, "v1", nowMillis = 100L)
+        assertEquals(2, csvItems.size)
+        assertEquals("SiteB", csvItems[1].title)
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            zos.putNextEntry(ZipEntry("export.csv"))
+            zos.write(byteArrayOf(0xFF.toByte(), 0xFE.toByte()))
+            zos.write(crCsv.toByteArray(Charsets.UTF_16LE))
+            zos.closeEntry()
+        }
+        val zipRes = ImportExportEngine.importAuto(baos.toByteArray(), "v1", fileName = "passwords.zip").getOrThrow()
+        assertEquals(ImportFormat.GenericCsv, zipRes.format)
+        assertEquals(2, zipRes.bundle.items.size)
+
+        // 2. YYYY-MM card expiration recognized by SecurityAnalyzer
+        val fixedNow = 1_796_000_000_000L // ~ Nov 2026
+        val yyyymmCard = VaultItem(
+            id = "c_iso",
+            vaultId = "v1",
+            title = "Corp Visa",
+            content = ItemContent.CreditCard(cardHolder = "Alice", number = "4111111111111111", expirationDate = "2026-12"),
+            createdAt = fixedNow,
+            updatedAt = fixedNow
+        )
+        val report = SecurityAnalyzer.analyze(listOf(yyyymmCard), nowMillis = fixedNow)
+        assertEquals(1, report.expiringCards.size)
+
+        // 3. Unescaped '+' inside otpauth-migration data parameter
+        val secretBytes = "12345678901234567890".encodeToByteArray()
+        val otpParam = ByteArrayOutputStream().apply {
+            write(0x0A); write(secretBytes.size); write(secretBytes)
+            write(0x12); write(4); write("Test".encodeToByteArray())
+        }.toByteArray()
+        val payload = ByteArrayOutputStream().apply {
+            write(0x0A); write(otpParam.size); write(otpParam)
+        }.toByteArray()
+        val b64WithPlus = Base64Codec.encode(payload)
+        val migrationUri = "otpauth-migration://offline?data=$b64WithPlus"
+        val specs = TotpEngine.parseOtpAuthOrMigration(migrationUri).getOrThrow()
+        assertEquals(1, specs.size)
+        assertEquals("Test", specs.single().label)
+
+        // 4. WebAuthnCodec.generatePasskeyRecord + signChallenge
+        val generatedPk = WebAuthnCodec.generatePasskeyRecord("passforge.test", "PassForge", "alice@example.com")
+        val sig = WebAuthnCodec.signChallenge(generatedPk, "hello".encodeToByteArray())
+        assertTrue(sig.isNotEmpty())
+
+        // 5. GitSyncEngine.writeSnapshotToDir cleans stale files from previous snapshot
+        val syncDir = Files.createTempDirectory("pf-stale-clean").toFile()
+        try {
+            val (manifest, rk) = VaultCrypto.initializeVaultSystem("Master!123".toCharArray(), fastTestKdf())
+            val v = Vault(id = "v1", name = "V1", isPrimary = true, createdAt = 1L, updatedAt = 1L)
+            val (vEnv, vKey) = VaultCrypto.encryptVault(rk, v)
+            val i1 = VaultItem(id = "i1", vaultId = "v1", title = "Keep", content = ItemContent.Note("a"), createdAt = 1L, updatedAt = 1L)
+            val i2 = VaultItem(id = "i2", vaultId = "v1", title = "Remove", content = ItemContent.Note("b"), createdAt = 1L, updatedAt = 1L)
+            val (e1, _) = VaultCrypto.encryptItem(vKey, i1)
+            val (e2, _) = VaultCrypto.encryptItem(vKey, i2)
+            GitSyncEngine.writeSnapshotToDir(syncDir, EncryptedSyncSnapshot(manifest, listOf(vEnv), emptyList(), listOf(e1, e2)))
+            assertTrue(File(syncDir, "items/i2.enc.json").exists())
+
+            GitSyncEngine.writeSnapshotToDir(syncDir, EncryptedSyncSnapshot(manifest, listOf(vEnv), emptyList(), listOf(e1)))
+            assertFalse(File(syncDir, "items/i2.enc.json").exists())
+            assertTrue(File(syncDir, "items/i1.enc.json").exists())
+        } finally {
+            syncDir.deleteRecursively()
+        }
+    }
 }

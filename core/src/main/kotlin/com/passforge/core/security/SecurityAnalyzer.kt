@@ -160,8 +160,13 @@ object SecurityAnalyzer {
     private fun parseCardExpirationEndMillis(raw: String): Long? {
         val parts = raw.trim().split('/', '-', ' ').filter { it.isNotBlank() }
         if (parts.size != 2) return null
-        val month = parts[0].toIntOrNull()?.takeIf { it in 1..12 } ?: return null
-        val yearRaw = parts[1].toIntOrNull() ?: return null
+        val p0 = parts[0].toIntOrNull() ?: return null
+        val p1 = parts[1].toIntOrNull() ?: return null
+        val (month, yearRaw) = if (parts[0].length == 4 && p0 in 1990..2150 && p1 in 1..12) {
+            p1 to p0
+        } else {
+            p0.takeIf { it in 1..12 }?.let { it to p1 } ?: return null
+        }
         val year = if (yearRaw < 100) 2000 + yearRaw else yearRaw
         if (year !in 1990..2150) return null
         val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {

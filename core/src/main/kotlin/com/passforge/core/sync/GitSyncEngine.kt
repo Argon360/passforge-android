@@ -286,6 +286,8 @@ object GitSyncEngine {
         count++
 
         val vaultsDir = File(dir, "vaults").apply { mkdirs() }
+        val expectedVaultFiles = snapshot.vaults.map { "${it.id}.enc.json" }.toSet()
+        vaultsDir.listFiles { f -> f.name.endsWith(".enc.json") && f.name !in expectedVaultFiles }?.forEach { it.delete() }
         snapshot.vaults.forEach { v ->
             File(vaultsDir, "${v.id}.enc.json").writeText(
                 syncJson.encodeToString(EncryptedVaultEnvelope.serializer(), v)
@@ -294,6 +296,8 @@ object GitSyncEngine {
         }
 
         val foldersDir = File(dir, "folders").apply { mkdirs() }
+        val expectedFolderFiles = snapshot.folders.map { "${it.id}.enc.json" }.toSet()
+        foldersDir.listFiles { f -> f.name.endsWith(".enc.json") && f.name !in expectedFolderFiles }?.forEach { it.delete() }
         snapshot.folders.forEach { f ->
             File(foldersDir, "${f.id}.enc.json").writeText(
                 syncJson.encodeToString(EncryptedFolderEnvelope.serializer(), f)
@@ -302,6 +306,8 @@ object GitSyncEngine {
         }
 
         val itemsDir = File(dir, "items").apply { mkdirs() }
+        val expectedItemFiles = snapshot.items.map { "${it.id}.enc.json" }.toSet()
+        itemsDir.listFiles { f -> f.name.endsWith(".enc.json") && f.name !in expectedItemFiles }?.forEach { it.delete() }
         snapshot.items.forEach { item ->
             File(itemsDir, "${item.id}.enc.json").writeText(
                 syncJson.encodeToString(EncryptedItemEnvelope.serializer(), item)
@@ -309,15 +315,19 @@ object GitSyncEngine {
             count++
         }
 
-        snapshot.passwordHistory?.let { hist ->
-            val histDir = File(dir, "history").apply { mkdirs() }
-            File(histDir, "passwords.enc.json").writeText(
-                syncJson.encodeToString(EncryptedPasswordHistoryEnvelope.serializer(), hist)
+        val historyFile = File(dir, "history/passwords.enc.json")
+        if (snapshot.passwordHistory != null) {
+            historyFile.parentFile?.mkdirs()
+            historyFile.writeText(
+                syncJson.encodeToString(EncryptedPasswordHistoryEnvelope.serializer(), snapshot.passwordHistory)
             )
             count++
+        } else if (historyFile.exists()) {
+            historyFile.delete()
         }
 
         val attRoot = File(dir, "attachments").apply { mkdirs() }
+        attRoot.listFiles { f -> f.isDirectory && f.name !in snapshot.attachmentChunks }?.forEach { it.deleteRecursively() }
         snapshot.attachmentChunks.forEach { (attachmentId, parts) ->
             val attDir = File(attRoot, attachmentId).apply { mkdirs() }
             parts.forEachIndexed { idx, bytes ->

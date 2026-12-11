@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.passforge.app.data.UiStyle
@@ -541,7 +542,7 @@ fun FloatingGlassDock(
             val indicatorShape = if (uiStyle == UiStyle.Minimal) RoundedCornerShape(16.dp) else RoundedCornerShape(28.dp)
             Box(
                 modifier = Modifier
-                    .offset(x = indicatorOffset)
+                    .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
                     .size(width = slotWidth, height = 58.dp)
                     .padding(2.dp)
                     .clip(indicatorShape)

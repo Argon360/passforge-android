@@ -2,6 +2,14 @@
 
 All notable changes to PassForge Android are documented in this file.
 
+## [1.0.10] - 2026-12-11
+
+### Fixed
+- **Android API Compatibility & Lint Cleanliness (`minSdk = 27`):** Guarded Android 9/11/13/14 autofill, inline-suggestion, fill-dialog icon, Credential Manager manifest components, and Quick Settings tile `startActivityAndCollapse` calls by OS API level, eliminating potential `NoSuchMethodError` crashes on Android 8.1–13 devices.
+- **Screen Privacy & Zero Plaintext Leaks:** Applied `FLAG_SECURE` consistently across `AutofillPickerActivity`, `AutoSaveActivity`, `PasskeyProviderActivity`, and `QrScannerActivity`, and removed temporary cache-file creation during pasted-backup import.
+- **Quick Tile, Clipboard & Auto-Lock Polish:** Fixed the Quick Settings tile lock state race condition, cancelled stale clipboard auto-clear alarms when copying non-sensitive values or using "Never", suppressed auto-lock while scanning 2FA QR codes, and fixed the `Auto-lock Immediate` label on the Settings hub.
+- **QR Scanner, Parsers & Revision Fidelity:** Fixed CameraX `rowStride` alignment when scanning 2FA QR codes, fixed unescaped `+` Base64 decoding in Google Authenticator migration URIs, added `YYYY-MM` card expiration parsing in Security Watchtower, added standalone `\r` line-ending & zipped UTF-16 support to CSV import, preserved imported Identity subfields on edit, and preserved tags across item revisions and restores.
+
 ## [1.0.9] - 2026-12-11
 
 ### Fixed

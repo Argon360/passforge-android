@@ -190,7 +190,9 @@ object TotpEngine {
                 ?.substringAfter('=')
                 ?.let { URLDecoder.decode(it, "UTF-8") }
                 ?: error("Missing migration data parameter")
-            val rawBytes = Base64.getDecoder().decode(dataParam.replace('-', '+').replace('_', '/'))
+            val rawBytes = Base64.getDecoder().decode(
+                dataParam.replace(' ', '+').replace('-', '+').replace('_', '/')
+            )
             val entries = decodeMigrationProtobuf(rawBytes)
             require(entries.isNotEmpty()) { "No TOTP accounts found in Google Authenticator QR" }
             entries
@@ -210,7 +212,9 @@ object TotpEngine {
             when {
                 fieldNumber == 1 && wireType == 2 -> {
                     val (len, start) = readVarint(payload, idx)
-                    val end = (start + len.toInt()).coerceAtMost(payload.size)
+                    if (len < 0 || start > payload.size) break
+                    val safeLen = len.coerceAtMost((payload.size - start).toLong()).toInt()
+                    val end = start + safeLen
                     parseOtpParametersMessage(payload.copyOfRange(start, end))?.let(results::add)
                     idx = end
                 }
@@ -236,19 +240,22 @@ object TotpEngine {
             when {
                 fieldNumber == 1 && wireType == 2 -> {
                     val (len, start) = readVarint(msg, idx)
-                    val end = (start + len.toInt()).coerceAtMost(msg.size)
+                    if (len < 0 || start > msg.size) break
+                    val end = start + len.coerceAtMost((msg.size - start).toLong()).toInt()
                     secret = msg.copyOfRange(start, end)
                     idx = end
                 }
                 fieldNumber == 2 && wireType == 2 -> {
                     val (len, start) = readVarint(msg, idx)
-                    val end = (start + len.toInt()).coerceAtMost(msg.size)
+                    if (len < 0 || start > msg.size) break
+                    val end = start + len.coerceAtMost((msg.size - start).toLong()).toInt()
                     name = msg.copyOfRange(start, end).decodeToString()
                     idx = end
                 }
                 fieldNumber == 3 && wireType == 2 -> {
                     val (len, start) = readVarint(msg, idx)
-                    val end = (start + len.toInt()).coerceAtMost(msg.size)
+                    if (len < 0 || start > msg.size) break
+                    val end = start + len.coerceAtMost((msg.size - start).toLong()).toInt()
                     issuer = msg.copyOfRange(start, end).decodeToString()
                     idx = end
                 }

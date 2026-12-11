@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -65,6 +67,17 @@ object KeystoreHelper {
     fun sealString(plaintext: String): String = sealBytes(plaintext.encodeToByteArray())
 
     fun unsealString(encoded: String): String = unsealBytes(encoded).decodeToString()
+
+    fun applyScreenshotProtection(activity: ComponentActivity, allowScreenshots: Boolean) {
+        if (allowScreenshots) {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity.window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
+    }
 
     fun isBiometricAvailable(context: Context): Boolean {
         val manager = BiometricManager.from(context)

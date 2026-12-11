@@ -272,6 +272,8 @@ class VaultRepository(
         prefs.setSealedRootKey(null)
         prefs.clearPin()
         prefs.setExtraPassword(null)
+        prefs.setLockMode(AppLockMode.MasterPassword)
+        prefs.setAutoSyncEnabled(false)
         prefs.resetFailedUnlockAttempts()
         _syncConflicts.value = emptyList()
         _breachCounts.value = emptyMap()
@@ -506,7 +508,8 @@ class VaultRepository(
                 title = existing.title,
                 note = existing.note,
                 content = existing.content,
-                modifiedAt = existing.updatedAt
+                modifiedAt = existing.updatedAt,
+                tags = existing.tags
             )
             item.copy(
                 revision = existing.revision + 1L,
@@ -851,11 +854,13 @@ class VaultRepository(
         }
 
     private fun persistSnapshotToDb(snapshot: EncryptedSyncSnapshot) {
-        db.saveManifest(snapshot.manifest)
-        snapshot.vaults.forEach { db.upsertVault(it) }
-        snapshot.folders.forEach { db.upsertFolder(it) }
-        snapshot.items.forEach { db.upsertItem(it) }
-        snapshot.passwordHistory?.let { db.savePasswordHistory(it) }
+        db.runInTransaction {
+            db.saveManifest(snapshot.manifest)
+            snapshot.vaults.forEach { db.upsertVault(it) }
+            snapshot.folders.forEach { db.upsertFolder(it) }
+            snapshot.items.forEach { db.upsertItem(it) }
+            snapshot.passwordHistory?.let { db.savePasswordHistory(it) }
+        }
         snapshot.attachmentChunks.forEach { (id, parts) ->
             db.saveAttachmentChunks(id, parts)
         }
@@ -938,7 +943,8 @@ class VaultRepository(
                 )
                 ExportFormat.Csv -> ImportExportEngine.exportCsv(state.items)
             }
-            val out = context.contentResolver.openOutputStream(uri)
+            val out = runCatching { context.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                ?: context.contentResolver.openOutputStream(uri)
                 ?: error("Could not open selected destination for writing")
             out.use { it.write(text.encodeToByteArray()) }
             val exportedCount = if (format == ExportFormat.Csv) {
@@ -975,6 +981,20 @@ class VaultRepository(
             }
             val folderNote = if (importedFolders > 0) " and $importedFolders folder(s)" else ""
             "Imported $importedItems item(s)$folderNote (${result.format.displayName})."
+        }
+    }
+
+    suspend fun importPlainBundle(
+        bundle: PlainBackupBundle,
+        targetVaultId: String,
+        formatLabel: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (importedItems, importedFolders) = stateMutex.withLock {
+                persistPlainBundleBatch(bundle, targetVaultId)
+            }
+            val folderNote = if (importedFolders > 0) " and $importedFolders folder(s)" else ""
+            "Imported $importedItems item(s)$folderNote ($formatLabel)."
         }
     }
 
@@ -1047,47 +1067,49 @@ class VaultRepository(
         folderKeys.forEach { (id, key) -> tempFolderKeys[id] = key }
 
         val newlyCreatedKeys = mutableListOf<EncryptionKey>()
+        var folderCount = 0
+        var itemCount = 0
         return try {
-            bundle.vaults.forEach { v ->
-                val targetVault = v.copy(isPrimary = v.id in existingPrimaryIds)
-                val existingKey = tempVaultKeys[targetVault.id]
-                val (env, key) = VaultCrypto.encryptVault(rk, targetVault, existingKey)
-                if (existingKey == null) {
-                    tempVaultKeys[targetVault.id] = key
-                    newlyCreatedKeys.add(key)
+            db.runInTransaction {
+                bundle.vaults.forEach { v ->
+                    val targetVault = v.copy(isPrimary = v.id in existingPrimaryIds)
+                    val existingKey = tempVaultKeys[targetVault.id]
+                    val (env, key) = VaultCrypto.encryptVault(rk, targetVault, existingKey)
+                    if (existingKey == null) {
+                        tempVaultKeys[targetVault.id] = key
+                        newlyCreatedKeys.add(key)
+                    }
+                    db.upsertVault(env)
                 }
-                db.upsertVault(env)
-            }
 
-            var folderCount = 0
-            bundle.folders.forEach { f ->
-                val resolvedVaultId = if (tempVaultKeys.containsKey(f.vaultId)) f.vaultId else fallbackVaultId
-                val vKey = tempVaultKeys[resolvedVaultId] ?: return@forEach
-                val adjusted = if (resolvedVaultId == f.vaultId) f else f.copy(vaultId = resolvedVaultId)
-                val existingKey = tempFolderKeys[adjusted.id]
-                val (env, fKey) = VaultCrypto.encryptFolder(vKey, adjusted, existingKey)
-                if (existingKey == null) {
-                    tempFolderKeys[adjusted.id] = fKey
-                    newlyCreatedKeys.add(fKey)
+                bundle.folders.forEach { f ->
+                    val resolvedVaultId = if (tempVaultKeys.containsKey(f.vaultId)) f.vaultId else fallbackVaultId
+                    val vKey = tempVaultKeys[resolvedVaultId] ?: return@forEach
+                    val adjusted = if (resolvedVaultId == f.vaultId) f else f.copy(vaultId = resolvedVaultId)
+                    val existingKey = tempFolderKeys[adjusted.id]
+                    val (env, fKey) = VaultCrypto.encryptFolder(vKey, adjusted, existingKey)
+                    if (existingKey == null) {
+                        tempFolderKeys[adjusted.id] = fKey
+                        newlyCreatedKeys.add(fKey)
+                    }
+                    db.upsertFolder(env)
+                    folderCount++
                 }
-                db.upsertFolder(env)
-                folderCount++
-            }
 
-            var itemCount = 0
-            bundle.items.forEach { item ->
-                val resolvedVaultId = if (tempVaultKeys.containsKey(item.vaultId)) item.vaultId else fallbackVaultId
-                val resolvedFolderId = item.folderId?.takeIf { tempFolderKeys.containsKey(it) }
-                val parentKey = resolvedFolderId?.let { tempFolderKeys[it] } ?: tempVaultKeys[resolvedVaultId]
-                    ?: return@forEach
-                val adjusted = item.copy(vaultId = resolvedVaultId, folderId = resolvedFolderId)
-                val existingItemKey = itemKeys[adjusted.id]
-                val (env, iKey) = VaultCrypto.encryptItem(parentKey, adjusted, existingItemKey)
-                if (existingItemKey == null) {
-                    newlyCreatedKeys.add(iKey)
+                bundle.items.forEach { item ->
+                    val resolvedVaultId = if (tempVaultKeys.containsKey(item.vaultId)) item.vaultId else fallbackVaultId
+                    val resolvedFolderId = item.folderId?.takeIf { tempFolderKeys.containsKey(it) }
+                    val parentKey = resolvedFolderId?.let { tempFolderKeys[it] } ?: tempVaultKeys[resolvedVaultId]
+                        ?: return@forEach
+                    val adjusted = item.copy(vaultId = resolvedVaultId, folderId = resolvedFolderId)
+                    val existingItemKey = itemKeys[adjusted.id]
+                    val (env, iKey) = VaultCrypto.encryptItem(parentKey, adjusted, existingItemKey)
+                    if (existingItemKey == null) {
+                        newlyCreatedKeys.add(iKey)
+                    }
+                    db.upsertItem(env)
+                    itemCount++
                 }
-                db.upsertItem(env)
-                itemCount++
             }
 
             refreshUnlockedState()

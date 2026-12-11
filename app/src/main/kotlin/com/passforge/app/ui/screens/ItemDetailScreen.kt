@@ -71,7 +71,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.passforge.app.data.VaultAuthState
-import com.passforge.app.passkeys.PassForgeCredentialService
 import com.passforge.app.ui.components.QrCodeImage
 import com.passforge.app.ui.theme.CyanAurora
 import com.passforge.app.ui.theme.GlassCard
@@ -87,6 +86,7 @@ import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.ItemRevisionSnapshot
 import com.passforge.core.domain.SecurityCheckExclusion
 import com.passforge.core.domain.VaultItem
+import com.passforge.core.passkeys.WebAuthnCodec
 import com.passforge.core.totp.TotpEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -267,7 +267,7 @@ fun ItemDetailScreen(
                                     val domain = DomainMatcher.extractHost(c.websites.firstOrNull())
                                         ?: item.title.lowercase().replace(" ", "") + ".local"
                                     val user = c.email.ifBlank { c.username }.ifBlank { "user" }
-                                    val pk = PassForgeCredentialService.generatePasskeyRecord(domain, item.title, user)
+                                    val pk = WebAuthnCodec.generatePasskeyRecord(domain, item.title, user)
                                     onSaveUpdatedItem(item.copy(content = c.copy(passkeys = c.passkeys + pk)))
                                 }) {
                                     Icon(Icons.Default.Key, null, modifier = Modifier.size(16.dp).padding(end = 4.dp))
@@ -360,10 +360,16 @@ fun ItemDetailScreen(
                             Text("Contact & Work", fontWeight = FontWeight.Bold)
                             if (c.contact.socialSecurityNumber.isNotBlank()) DetailFieldRow("SSN", c.contact.socialSecurityNumber, isSecret = true, onCopy = { onCopy("SSN", c.contact.socialSecurityNumber, true) })
                             if (c.contact.passportNumber.isNotBlank()) DetailFieldRow("Passport", c.contact.passportNumber, isSecret = true, onCopy = { onCopy("Passport", c.contact.passportNumber, true) })
+                            if (c.contact.licenseNumber.isNotBlank()) DetailFieldRow("License", c.contact.licenseNumber, isSecret = true, onCopy = { onCopy("License", c.contact.licenseNumber, true) })
+                            if (c.contact.website.isNotBlank()) DetailFieldRow("Website", c.contact.website, onCopy = { onCopy("Website", c.contact.website, false) })
                             if (c.work.company.isNotBlank()) DetailFieldRow("Company", c.work.company)
                             if (c.work.jobTitle.isNotBlank()) DetailFieldRow("Job Title", c.work.jobTitle)
+                            if (c.work.workEmail.isNotBlank()) DetailFieldRow("Work Email", c.work.workEmail, onCopy = { onCopy("Work Email", c.work.workEmail, false) })
+                            if (c.work.workPhoneNumber.isNotBlank()) DetailFieldRow("Work Phone", c.work.workPhoneNumber, onCopy = { onCopy("Work Phone", c.work.workPhoneNumber, false) })
                         }
                     }
+                    val identityCustom = c.personal.customFields + c.address.customFields + c.contact.customFields + c.work.customFields
+                    CustomFieldsBlock(identityCustom, nowEpochSec, onCopy)
                     ExtraSectionsBlock(c.extraSections, nowEpochSec, onCopy)
                 }
 
@@ -541,7 +547,14 @@ fun ItemDetailScreen(
                                         Text(DateFormat.getDateTimeInstance().format(Date(rev.modifiedAt)), style = MaterialTheme.typography.labelSmall)
                                     }
                                     TextButton(onClick = {
-                                        onSaveUpdatedItem(item.copy(title = rev.title, note = rev.note, content = rev.content))
+                                        onSaveUpdatedItem(
+                                            item.copy(
+                                                title = rev.title,
+                                                note = rev.note,
+                                                content = rev.content,
+                                                tags = if (rev.tags.isNotEmpty()) rev.tags else item.tags
+                                            )
+                                        )
                                         showHistory = false
                                     }) { Text("Restore") }
                                 }

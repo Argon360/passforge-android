@@ -43,19 +43,29 @@ object ClipboardHelper {
 
         if (isSensitive && clearAfterSeconds > 0) {
             scheduleClear(context, clearAfterSeconds)
+        } else {
+            cancelScheduledClear(context)
         }
     }
 
-    private fun scheduleClear(context: Context, delaySeconds: Int) {
-        val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    private fun pendingClearIntent(context: Context): PendingIntent {
         val intent = Intent(context, ClearClipboardReceiver::class.java)
-        val pending = PendingIntent.getBroadcast(
+        return PendingIntent.getBroadcast(
             context,
             REQUEST_CODE,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    private fun scheduleClear(context: Context, delaySeconds: Int) {
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val triggerAt = System.currentTimeMillis() + delaySeconds * 1000L
-        alarm.set(AlarmManager.RTC, triggerAt, pending)
+        alarm.set(AlarmManager.RTC, triggerAt, pendingClearIntent(context))
+    }
+
+    private fun cancelScheduledClear(context: Context) {
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        alarm.cancel(pendingClearIntent(context))
     }
 }

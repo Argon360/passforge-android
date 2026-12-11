@@ -248,6 +248,17 @@ class EncryptedVaultDatabase(private val context: Context) :
 
     fun gitRepoDir(): File = File(context.filesDir, "git_vault_sync").apply { mkdirs() }
 
+    fun runInTransaction(block: () -> Unit) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            block()
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun wipeAll() {
         writableDatabase.apply {
             beginTransaction()

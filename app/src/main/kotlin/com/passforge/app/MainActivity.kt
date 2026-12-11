@@ -3,7 +3,6 @@ package com.passforge.app
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -135,14 +134,7 @@ class MainActivity : FragmentActivity() {
             }
 
             LaunchedEffect(settings.allowScreenshots) {
-                if (settings.allowScreenshots) {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                } else {
-                    window.setFlags(
-                        WindowManager.LayoutParams.FLAG_SECURE,
-                        WindowManager.LayoutParams.FLAG_SECURE
-                    )
-                }
+                KeystoreHelper.applyScreenshotProtection(this@MainActivity, settings.allowScreenshots)
             }
 
             suspend fun showFeedback(
@@ -465,6 +457,7 @@ class MainActivity : FragmentActivity() {
                                     },
                                     relayProvider = settings.aliasRelayProvider,
                                     hasRelayToken = settings.hasAliasRelayToken,
+                                    onBeforeExternalLaunch = { app.repository.suppressNextAutoLock() },
                                     onProvisionRelayAlias = { hint, noteText ->
                                         app.repository.createForwardedAlias(hint, noteText)
                                     }

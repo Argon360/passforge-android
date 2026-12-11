@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.security.KeystoreHelper
 import com.passforge.app.ui.theme.LiquidGlassRoot
 import com.passforge.app.ui.theme.PassForgeTheme
 import com.passforge.app.ui.theme.glassTextFieldColors
@@ -52,6 +54,10 @@ class AutoSaveActivity : FragmentActivity() {
             val authState by repo.authState.collectAsState()
             val settings by app.preferences.settingsFlow.collectAsState(initial = com.passforge.app.data.PassForgeSettings())
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(settings.allowScreenshots) {
+                KeystoreHelper.applyScreenshotProtection(this@AutoSaveActivity, settings.allowScreenshots)
+            }
 
             PassForgeTheme(
                 themeMode = settings.themeMode,

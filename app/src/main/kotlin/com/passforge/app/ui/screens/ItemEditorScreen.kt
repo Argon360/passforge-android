@@ -97,6 +97,7 @@ fun ItemEditorScreen(
     onSave: (VaultItem) -> Unit,
     relayProvider: AliasRelayProvider = AliasRelayProvider.LocalOnly,
     hasRelayToken: Boolean = false,
+    onBeforeExternalLaunch: () -> Unit = {},
     onProvisionRelayAlias: (suspend (hint: String, note: String) -> Result<RelayAliasResult>)? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -222,10 +223,27 @@ fun ItemEditorScreen(
             )
             ItemCategory.Note -> ItemContent.Note(text = noteBody, customFields = cfList)
             ItemCategory.Identity -> ItemContent.Identity(
-                personal = PersonalDetails(fullName = idFullName, email = idEmail, phoneNumber = idPhone, birthdate = idBirthdate),
-                address = AddressDetails(streetAddress = idStreet, city = idCity, stateOrProvince = idState, zipOrPostalCode = idZip, countryOrRegion = idCountry),
-                contact = ContactDetails(socialSecurityNumber = idSsn, passportNumber = idPassport),
-                work = WorkDetails(company = idCompany, jobTitle = idJob),
+                personal = (initId?.personal ?: PersonalDetails()).copy(
+                    fullName = idFullName,
+                    email = idEmail,
+                    phoneNumber = idPhone,
+                    birthdate = idBirthdate
+                ),
+                address = (initId?.address ?: AddressDetails()).copy(
+                    streetAddress = idStreet,
+                    city = idCity,
+                    stateOrProvince = idState,
+                    zipOrPostalCode = idZip,
+                    countryOrRegion = idCountry
+                ),
+                contact = (initId?.contact ?: ContactDetails()).copy(
+                    socialSecurityNumber = idSsn,
+                    passportNumber = idPassport
+                ),
+                work = (initId?.work ?: WorkDetails()).copy(
+                    company = idCompany,
+                    jobTitle = idJob
+                ),
                 extraSections = initId?.extraSections.orEmpty()
             )
             ItemCategory.WifiNetwork -> ItemContent.WifiNetwork(
@@ -371,6 +389,7 @@ fun ItemEditorScreen(
                         colors = fieldColors,
                         trailingIcon = {
                             IconButton(onClick = {
+                                onBeforeExternalLaunch()
                                 qrScannerLauncher.launch(Intent(context, QrScannerActivity::class.java))
                             }) {
                                 Icon(Icons.Default.QrCodeScanner, contentDescription = "Scan 2FA QR")

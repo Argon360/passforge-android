@@ -224,6 +224,44 @@ object WebAuthnCodec {
         return sig.verify(derSignature)
     }
 
+    fun generatePasskeyRecord(
+        rpId: String,
+        rpName: String,
+        userName: String,
+        userDisplayName: String = userName,
+        nowMillis: Long = System.currentTimeMillis()
+    ): PasskeyRecord {
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"))
+        val pair = kpg.generateKeyPair()
+        val random = java.security.SecureRandom()
+        val credBytes = ByteArray(32).also { random.nextBytes(it) }
+        val userHandleBytes = ByteArray(32).also { random.nextBytes(it) }
+        return PasskeyRecord(
+            credentialId = b64UrlEncode(credBytes),
+            rpId = rpId,
+            rpName = rpName.ifBlank { rpId },
+            userName = userName,
+            userDisplayName = userDisplayName.ifBlank { userName },
+            userHandleBase64 = b64UrlEncode(userHandleBytes),
+            privateKeyPkcs8Base64 = Base64Codec.encode(pair.private.encoded),
+            publicKeySpkiBase64 = Base64Codec.encode(pair.public.encoded),
+            signCount = 0L,
+            createdAt = nowMillis
+        )
+    }
+
+    fun signChallenge(record: PasskeyRecord, challenge: ByteArray): ByteArray {
+        val keyFactory = KeyFactory.getInstance("EC")
+        val privKey = keyFactory.generatePrivate(
+            PKCS8EncodedKeySpec(Base64Codec.decode(record.privateKeyPkcs8Base64))
+        )
+        val sig = Signature.getInstance("SHA256withECDSA")
+        sig.initSign(privKey)
+        sig.update(challenge)
+        return sig.sign()
+    }
+
     private fun buildClientDataJson(
         type: String,
         challenge: String,

@@ -44,8 +44,8 @@ jobs:
       - name: Accept Android SDK licenses if needed
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
-      - name: Run core unit tests
-        run: ./gradlew :core:test
+      - name: Run unit tests
+        run: ./gradlew :core:test :cli:test :app:testDebugUnitTest
 
       - name: Extract app version metadata
         id: meta

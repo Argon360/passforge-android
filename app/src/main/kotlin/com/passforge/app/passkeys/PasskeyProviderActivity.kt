@@ -44,6 +44,7 @@ import androidx.credentials.provider.PendingIntentHandler
 import androidx.fragment.app.FragmentActivity
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.VaultAuthState
+import com.passforge.app.security.KeystoreHelper
 import com.passforge.app.ui.screens.AuthScreen
 import com.passforge.app.ui.theme.LiquidGlassRoot
 import com.passforge.app.ui.theme.PassForgeTheme
@@ -77,6 +78,9 @@ class PasskeyProviderActivity : FragmentActivity() {
             LaunchedEffect(Unit) {
                 repo.ensureInitialized()
                 repo.checkAutoLockOnResume()
+            }
+            LaunchedEffect(settings.allowScreenshots) {
+                KeystoreHelper.applyScreenshotProtection(this@PasskeyProviderActivity, settings.allowScreenshots)
             }
 
             PassForgeTheme(

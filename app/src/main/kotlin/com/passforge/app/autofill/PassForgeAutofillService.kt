@@ -61,11 +61,11 @@ class PassForgeAutofillService : AutofillService() {
 
         val authState = repo.authState.value
         val inlineReq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest else null
-        val inlineSpecs = inlineReq?.inlinePresentationSpecs.orEmpty()
-        val maxInline = inlineReq?.maxSuggestionCount ?: 0
+        val inlineSpecs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inlineReq?.inlinePresentationSpecs.orEmpty() else emptyList()
+        val maxInline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) inlineReq?.maxSuggestionCount ?: 0 else 0
         var inlineUsed = 0
         fun nextInlineSpec(): android.widget.inline.InlinePresentationSpec? {
-            if (inlineUsed >= maxInline || inlineSpecs.isEmpty()) return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || inlineUsed >= maxInline || inlineSpecs.isEmpty()) return null
             val spec = inlineSpecs.getOrNull(inlineUsed) ?: inlineSpecs.lastOrNull()
             inlineUsed++
             return spec
@@ -75,7 +75,9 @@ class PassForgeAutofillService : AutofillService() {
             (request.flags and FillRequest.FLAG_SUPPORTS_FILL_DIALOG) != 0
         if (supportsFillDialog && parsed.allIds.isNotEmpty()) {
             responseBuilder.setFillDialogTriggerIds(*parsed.allIds.toTypedArray())
-            responseBuilder.setShowFillDialogIcon(true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                responseBuilder.setShowFillDialogIcon(true)
+            }
         }
 
         val primaryUsernameId = parsed.effectiveUsernameOrFocusId
@@ -105,13 +107,20 @@ class PassForgeAutofillService : AutofillService() {
                     pending.intentSender,
                     presBuilder.build()
                 )
-            } else {
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inline != null) {
                 @Suppress("DEPRECATION")
                 responseBuilder.setAuthentication(
                     parsed.allIds.toTypedArray(),
                     pending.intentSender,
                     presentation,
                     inline
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                responseBuilder.setAuthentication(
+                    parsed.allIds.toTypedArray(),
+                    pending.intentSender,
+                    presentation
                 )
             }
             callback.onSuccess(responseBuilder.build())
@@ -162,7 +171,9 @@ class PassForgeAutofillService : AutofillService() {
                 @Suppress("DEPRECATION")
                 Dataset.Builder(pres).apply {
                     parsed.allIds.forEach { setValue(it, null) }
-                    inline?.let { setInlinePresentation(it) }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        inline?.let { setInlinePresentation(it) }
+                    }
                     setAuthentication(pendingPicker.intentSender)
                 }.build()
             }
@@ -371,7 +382,7 @@ class PassForgeAutofillService : AutofillService() {
             @Suppress("DEPRECATION")
             if (filter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inline != null) {
                 builder.setValue(id, value, filter, pres, inline)
-            } else if (filter != null) {
+            } else if (filter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 builder.setValue(id, value, filter, pres)
             } else {
                 builder.setValue(id, value, pres)

@@ -61,6 +61,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.PassForgeSettings
+import com.passforge.app.security.KeystoreHelper
 import com.passforge.app.ui.theme.PassForgeTheme
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -78,6 +79,9 @@ class QrScannerActivity : ComponentActivity() {
 
         setContent {
             val settings by app.preferences.settingsFlow.collectAsState(initial = PassForgeSettings())
+            LaunchedEffect(settings.allowScreenshots) {
+                KeystoreHelper.applyScreenshotProtection(this@QrScannerActivity, settings.allowScreenshots)
+            }
             PassForgeTheme(
                 themeMode = settings.themeMode,
                 uiStyle = settings.uiStyle,
@@ -247,17 +251,32 @@ private fun QrCameraPreview(onScanned: (String) -> Unit) {
 
 private fun decodeQrFrame(proxy: ImageProxy, reader: MultiFormatReader): String? {
     val plane = proxy.planes.firstOrNull() ?: return null
+    val width = proxy.width
+    val height = proxy.height
+    val rowStride = plane.rowStride
     val buffer = plane.buffer
-    val bytes = ByteArray(buffer.remaining())
-    buffer.get(bytes)
+    val packed = if (rowStride == width && buffer.remaining() >= width * height) {
+        ByteArray(width * height).also { buffer.get(it) }
+    } else {
+        ByteArray(width * height).also { out ->
+            val row = ByteArray(rowStride)
+            for (y in 0 until height) {
+                val toRead = rowStride.coerceAtMost(buffer.remaining())
+                if (toRead <= 0) break
+                buffer.get(row, 0, toRead)
+                val copyCols = width.coerceAtMost(toRead)
+                System.arraycopy(row, 0, out, y * width, copyCols)
+            }
+        }
+    }
     val source = PlanarYUVLuminanceSource(
-        bytes,
-        proxy.width,
-        proxy.height,
+        packed,
+        width,
+        height,
         0,
         0,
-        proxy.width,
-        proxy.height,
+        width,
+        height,
         false
     )
     return try {

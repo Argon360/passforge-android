@@ -1,5 +1,6 @@
 package com.passforge.app.quicktile
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -8,6 +9,7 @@ import android.service.quicksettings.TileService
 import com.passforge.app.MainActivity
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.VaultAuthState
+import kotlinx.coroutines.runBlocking
 
 class PassForgeQuickTileService : TileService() {
 
@@ -20,7 +22,7 @@ class PassForgeQuickTileService : TileService() {
         super.onClick()
         val app = applicationContext as? PassForgeApp ?: return
         if (app.repository.authState.value is VaultAuthState.Unlocked) {
-            app.repository.lockVault()
+            runBlocking { app.repository.lock() }
             refreshTileState()
         } else {
             val intent = Intent(this, MainActivity::class.java).apply {
@@ -35,10 +37,15 @@ class PassForgeQuickTileService : TileService() {
                 )
                 startActivityAndCollapse(pi)
             } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(intent)
+                startLegacy(intent)
             }
         }
+    }
+
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun startLegacy(intent: Intent) {
+        startActivityAndCollapse(intent)
     }
 
     private fun refreshTileState() {

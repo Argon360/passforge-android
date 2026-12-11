@@ -28,16 +28,11 @@ import androidx.credentials.provider.PublicKeyCredentialEntry
 import com.passforge.app.PassForgeApp
 import com.passforge.app.data.VaultAuthState
 import com.passforge.app.data.VaultRepository
-import com.passforge.core.crypto.Base64Codec
 import com.passforge.core.crypto.DomainMatcher
 import com.passforge.core.domain.ItemContent
 import com.passforge.core.domain.PasskeyRecord
 import com.passforge.core.passkeys.WebAuthnCodec
 import kotlinx.coroutines.runBlocking
-import java.security.KeyPairGenerator
-import java.security.SecureRandom
-import java.security.Signature
-import java.security.spec.ECGenParameterSpec
 
 /**
  * CredentialProviderService integration for Android 14+ (API 34+) Passkeys & Passwords.
@@ -242,37 +237,9 @@ class PassForgeCredentialService : CredentialProviderService() {
             rpName: String,
             userName: String,
             userDisplayName: String = userName
-        ): PasskeyRecord {
-            val kpg = KeyPairGenerator.getInstance("EC")
-            kpg.initialize(ECGenParameterSpec("secp256r1"))
-            val pair = kpg.generateKeyPair()
-            val random = SecureRandom()
-            val credBytes = ByteArray(32).also { random.nextBytes(it) }
-            val userHandleBytes = ByteArray(32).also { random.nextBytes(it) }
-            val credId = WebAuthnCodec.b64UrlEncode(credBytes)
-            return PasskeyRecord(
-                credentialId = credId,
-                rpId = rpId,
-                rpName = rpName.ifBlank { rpId },
-                userName = userName,
-                userDisplayName = userDisplayName.ifBlank { userName },
-                userHandleBase64 = WebAuthnCodec.b64UrlEncode(userHandleBytes),
-                privateKeyPkcs8Base64 = Base64Codec.encode(pair.private.encoded),
-                publicKeySpkiBase64 = Base64Codec.encode(pair.public.encoded),
-                signCount = 0L,
-                createdAt = System.currentTimeMillis()
-            )
-        }
+        ): PasskeyRecord = WebAuthnCodec.generatePasskeyRecord(rpId, rpName, userName, userDisplayName)
 
-        fun signChallenge(record: PasskeyRecord, challenge: ByteArray): ByteArray {
-            val keyFactory = java.security.KeyFactory.getInstance("EC")
-            val privKey = keyFactory.generatePrivate(
-                java.security.spec.PKCS8EncodedKeySpec(Base64Codec.decode(record.privateKeyPkcs8Base64))
-            )
-            val sig = Signature.getInstance("SHA256withECDSA")
-            sig.initSign(privKey)
-            sig.update(challenge)
-            return sig.sign()
-        }
+        fun signChallenge(record: PasskeyRecord, challenge: ByteArray): ByteArray =
+            WebAuthnCodec.signChallenge(record, challenge)
     }
 }
