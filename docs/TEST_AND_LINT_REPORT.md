@@ -15,6 +15,7 @@
 | **Android Lint** | `./gradlew :app:lintDebug` | **Passed (`0` errors)** — reduced from `11` errors prior to `v1.0.10` |
 | **Debug & AndroidTest APKs** | `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest` | **Built cleanly** |
 | **Signed Release APK** | `./gradlew :app:assembleRelease` + `apksigner verify --verbose` | **Built & verified** (APK Signature Scheme v2, `1` signer, R8 minified) |
+| **On-Device Instrumentation Suites** | `am instrument` across all 4 suites on `ZA222PHCTH` (`com.passforge.app.debug`) | **9 / 9 Passed** (`0` failures, `0` skipped): `PassForgeUiTest` (`1/1`, `15.774s`), `PassForgeTransferAndSyncTest` (`5/5`, `33.447s`), `PassForgeFeatureSuiteTest` (`2/2`, `60.192s`), `PassForgeAllButtonsUiTest` (`1/1`, `55.039s`) |
 | **On-Device Release Upgrade** | `adb -s ZA222PHCTH install -r app-release.apk` | **Success** (`com.passforge.app` upgraded to `versionCode=11`, `versionName=1.0.10` on `moto_g45_5G`) |
 
 Total JVM unit tests executed in `v1.0.10`: **21 / 21 Passed (`0` failed, `0` skipped)**.
@@ -52,7 +53,11 @@ Total JVM unit tests executed in `v1.0.10`: **21 / 21 Passed (`0` failed, `0` sk
   - [PassForgeFeatureSuiteTest.kt](../app/src/androidTest/kotlin/com/passforge/app/PassForgeFeatureSuiteTest.kt)
   - [PassForgeAllButtonsUiTest.kt](../app/src/androidTest/kotlin/com/passforge/app/PassForgeAllButtonsUiTest.kt)
   - [PassForgeTransferAndSyncTest.kt](../app/src/androidTest/kotlin/com/passforge/app/PassForgeTransferAndSyncTest.kt) (updated in `v1.0.9` with `autofillSettingsUiAndParserBehaviorWork()`)
-- **`v1.0.9` / `v1.0.10` Device Instrumentation Note:** During the `v1.0.9` run against `ZA222PHCTH`, Android Compose UI tests (`am instrument`) could not render Compose hierarchies (`No compose hierarchies found in the app`) because the handset screen was asleep/locked (`mWakefulness=Dozing`, `mDreamingLockscreen=true`), and instrumentation was not re-run in `v1.0.10` for the same reason. Earlier verified instrumentation runs passed on unlocked hardware (`v1.0.8` and prior milestones).
+- **All `v1.0.10` Device Instrumentation Suites Passed (`9 / 9`):** Verified unlocked on `ZA222PHCTH` (`moto_g45_5G`, Android 15) using isolated `com.passforge.app.debug` (leaving production `com.passforge.app` vault intact, then removed `.debug` / `.debug.test` cleanly):
+  - `PassForgeUiTest`: **1 / 1** (`15.774s`)
+  - `PassForgeTransferAndSyncTest`: **5 / 5** (`33.447s`)
+  - `PassForgeFeatureSuiteTest`: **2 / 2** (`60.192s`)
+  - `PassForgeAllButtonsUiTest`: **1 / 1** (`55.039s`, after updating the `"Underscore (_)"` passphrase separator chip matcher to scroll horizontally)
 - **OS-Dependent Settings Requiring User Toggle:**
   - Android only invokes one system `AutofillService` at a time (`Settings -> Autofill & Clipboard -> Set PassForge as Android Autofill Service`).
   - Google Chrome requires **Chrome -> Settings -> Autofill services -> Autofill using another service** (followed by restarting Chrome) for third-party Android autofill services to appear on web forms.

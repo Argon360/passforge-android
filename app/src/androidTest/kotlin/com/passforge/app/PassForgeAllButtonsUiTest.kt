@@ -151,7 +151,7 @@ class PassForgeAllButtonsUiTest {
         // --- 3. Generator buttons across all 4 tabs ---
         composeRule.onNodeWithText("Generate").performClick()
         composeRule.onNodeWithText("Memorable Passphrase").performClick()
-        composeRule.onNodeWithText("Underscore").performClick()
+        composeRule.onNodeWithText("Underscore", substring = true).performScrollTo().performClick()
         composeRule.onNodeWithText("Random").performClick()
         composeRule.onNodeWithText("Regenerate").performClick()
         composeRule.onNodeWithText("Copy").performClick()
