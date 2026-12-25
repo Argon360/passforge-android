@@ -98,6 +98,7 @@ import com.passforge.app.ui.theme.GlassCard
 import com.passforge.app.ui.theme.GlassIconOrb
 import com.passforge.app.ui.theme.LocalBottomDockPadding
 import com.passforge.app.ui.theme.SuccessGreen
+import com.passforge.app.ui.theme.TesseractGlyph
 import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.app.ui.theme.palettePreviewColor
@@ -838,20 +839,30 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(palettePreviewColor(palette))
-                                )
+                                if (palette == ThemePalette.Tesseract) {
+                                    TesseractGlyph(modifier = Modifier.size(26.dp))
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(palettePreviewColor(palette))
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(palette.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                                    if (palette == ThemePalette.MaterialHue3) {
-                                        Text(
+                                    when (palette) {
+                                        ThemePalette.Tesseract -> Text(
+                                            "Cosmic ice-blue hypercube geometry with faceted crystal glass",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        ThemePalette.MaterialHue3 -> Text(
                                             "Adapts dynamically to your system wallpaper (Android 12+)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        else -> Unit
                                     }
                                 }
                                 if (selected) {

@@ -6,7 +6,7 @@ core, CLI, encrypted storage, key hierarchy, Git synchronization, and
 Android system integrations.
 
 > Source links point to implementation files in the [PassForge
-> repository](https://github.com/Argon360/passforge-android). Where the
+> repository](https://github.com/Argon360/tesseract). Where the
 > architecture document identifies a component but not its exact source
 > filename, the diagram links only to the repository rather than
 > guessing a path.
@@ -206,21 +206,21 @@ flowchart TB
   class GitSync,Merge,Conflicts,CLIApp,CLICommands,GitHost,CipherRepo sync
   class Master,Derived,Root,VaultKey,FolderKey,ItemKey,FileKey,HistoryKey keys
 
-  click Main "https://github.com/Argon360/passforge-android/tree/main/app"
-  click Repo "https://github.com/Argon360/passforge-android"
-  click KDF "https://github.com/Argon360/passforge-android"
-  click Engine "https://github.com/Argon360/passforge-android"
-  click Envelopes "https://github.com/Argon360/passforge-android"
-  click Models "https://github.com/Argon360/passforge-android"
-  click TOTP "https://github.com/Argon360/passforge-android"
-  click Generators "https://github.com/Argon360/passforge-android"
-  click Analyzer "https://github.com/Argon360/passforge-android"
-  click WebAuthn "https://github.com/Argon360/passforge-android"
-  click GitSync "https://github.com/Argon360/passforge-android"
-  click ImportExport "https://github.com/Argon360/passforge-android"
-  click CLIApp "https://github.com/Argon360/passforge-android"
-  click Autofill "https://github.com/Argon360/passforge-android"
-  click Credential "https://github.com/Argon360/passforge-android"
+  click Main "https://github.com/Argon360/tesseract/tree/main/app"
+  click Repo "https://github.com/Argon360/tesseract"
+  click KDF "https://github.com/Argon360/tesseract"
+  click Engine "https://github.com/Argon360/tesseract"
+  click Envelopes "https://github.com/Argon360/tesseract"
+  click Models "https://github.com/Argon360/tesseract"
+  click TOTP "https://github.com/Argon360/tesseract"
+  click Generators "https://github.com/Argon360/tesseract"
+  click Analyzer "https://github.com/Argon360/tesseract"
+  click WebAuthn "https://github.com/Argon360/tesseract"
+  click GitSync "https://github.com/Argon360/tesseract"
+  click ImportExport "https://github.com/Argon360/tesseract"
+  click CLIApp "https://github.com/Argon360/tesseract"
+  click Autofill "https://github.com/Argon360/tesseract"
+  click Credential "https://github.com/Argon360/tesseract"
 ```
 
 ## Key implementation notes

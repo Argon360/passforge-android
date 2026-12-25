@@ -86,4 +86,4 @@ attachments/<attachmentId>/<chunkIndex>.enc
   - Background privacy cover drawn on `ON_PAUSE` when enabled (`coverRecentsBlur`).
   - Clipboard copies mark sensitive entries with `ClipDescription.EXTRA_IS_SENSITIVE` (Android 13+) and schedule/cancel `AlarmManager` wipe broadcasts (`ClearClipboardReceiver`).
 - **UI & Theme Engine ([Theme.kt](../app/src/main/kotlin/com/passforge/app/ui/theme/Theme.kt), [LiquidGlass.kt](../app/src/main/kotlin/com/passforge/app/ui/theme/LiquidGlass.kt)):**
-  - Supports `UiStyle` (`LiquidGlass` with Haze backdrop blur, `Android18` Expressive, `Minimal` Clean), `ThemePalette` (`AuroraViolet`, `MaterialHue3` dynamic Android 12+ colors, `CobaltIce`, `EmeraldJade`, `CrimsonEmber`, `MonochromeSlate`), and `ThemeMode` (`System`, `Dark`, `Light`).
+  - Supports `UiStyle` (`LiquidGlass` with Haze backdrop blur, `Android18` Expressive, `Minimal` Clean), `ThemePalette` (`Tesseract` default with 4D hypercube backdrop and faceted crystal glass, `AuroraViolet`, `MaterialHue3` dynamic Android 12+ colors, `CobaltIce`, `EmeraldJade`, `CrimsonEmber`, `MonochromeSlate`), and `ThemeMode` (`System`, `Dark`, `Light`).

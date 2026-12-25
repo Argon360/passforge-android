@@ -1,6 +1,6 @@
 # PassForge Version Log
 
-All releases publish signed APKs and `.sha256` checksums on [GitHub Releases](https://github.com/Argon360/passforge-android/releases). For detailed commit-linked notes, see [CHANGELOG.md](../CHANGELOG.md).
+All releases publish signed APKs and `.sha256` checksums on [GitHub Releases](https://github.com/Argon360/tesseract/releases). For detailed commit-linked notes, see [CHANGELOG.md](../CHANGELOG.md).
 
 | Version | `versionCode` | Release Date | Summary |
 | --- | :---: | :---: | --- |

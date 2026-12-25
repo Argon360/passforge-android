@@ -310,6 +310,7 @@ class PassForgeAllButtonsUiTest {
             "ui_style_Android18",
             "ui_style_Minimal",
             "ui_style_LiquidGlass",
+            "theme_palette_Tesseract",
             "theme_palette_MaterialHue3",
             "theme_palette_CobaltIce",
             "theme_palette_EmeraldJade",

@@ -34,9 +34,17 @@ val DangerRed = Color(0xFFFF5C6C)
 val WarningAmber = Color(0xFFFFB020)
 val SuccessGreen = Color(0xFF2EE58A)
 
+val TesseractCore = Color(0xFFE0FAFF)
+val TesseractCyan = Color(0xFF5CE8FF)
+val TesseractBlue = Color(0xFF2D9CFF)
+val TesseractVoid = Color(0xFF030712)
+val TesseractSurface = Color(0xFF0B152B)
+val TesseractSurfaceHigh = Color(0xFF11203D)
+val TesseractSurfaceHighest = Color(0xFF182C52)
+
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalUiStyle = staticCompositionLocalOf { UiStyle.LiquidGlass }
-val LocalThemePalette = staticCompositionLocalOf { ThemePalette.AuroraViolet }
+val LocalThemePalette = staticCompositionLocalOf { ThemePalette.Tesseract }
 
 private fun buildDarkPaletteScheme(
     primary: Color,
@@ -109,6 +117,7 @@ private fun buildLightPaletteScheme(
 )
 
 fun palettePreviewColor(palette: ThemePalette): Color = when (palette) {
+    ThemePalette.Tesseract -> Color(0xFF38DCFF)
     ThemePalette.AuroraViolet -> Color(0xFF7B5CFF)
     ThemePalette.MaterialHue3 -> Color(0xFF8E9EFF)
     ThemePalette.CobaltIce -> Color(0xFF3B82F6)
@@ -163,7 +172,7 @@ private val ExpressiveTypography = Typography(
 fun PassForgeTheme(
     themeMode: ThemeMode = ThemeMode.Dark,
     uiStyle: UiStyle = UiStyle.LiquidGlass,
-    themePalette: ThemePalette = ThemePalette.AuroraViolet,
+    themePalette: ThemePalette = ThemePalette.Tesseract,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -174,6 +183,59 @@ fun PassForgeTheme(
     }
 
     val colorScheme = when (themePalette) {
+        ThemePalette.Tesseract -> if (isDark) {
+            darkColorScheme(
+                primary = TesseractCyan,
+                onPrimary = Color(0xFF021320),
+                primaryContainer = Color(0xFF0C3357),
+                onPrimaryContainer = TesseractCore,
+                secondary = TesseractBlue,
+                onSecondary = Color(0xFF021226),
+                secondaryContainer = Color(0xFF082442),
+                onSecondaryContainer = Color(0xFFC2EFFF),
+                background = TesseractVoid,
+                onBackground = Color(0xFFEBF8FF),
+                surface = TesseractSurface,
+                onSurface = Color(0xFFEBF8FF),
+                surfaceVariant = TesseractSurfaceHigh,
+                onSurfaceVariant = Color(0xFF8EB3CC),
+                surfaceContainerLowest = Color(0xFF02050D),
+                surfaceContainerLow = Color(0xFF070E1F),
+                surfaceContainer = TesseractSurface,
+                surfaceContainerHigh = TesseractSurfaceHigh,
+                surfaceContainerHighest = TesseractSurfaceHighest,
+                outline = Color(0x664CE0FF),
+                outlineVariant = Color(0x3838BDF8),
+                error = DangerRed,
+                onError = Color(0xFF2B0007)
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF0068B8),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFC8ECFF),
+                onPrimaryContainer = Color(0xFF002B4D),
+                secondary = Color(0xFF0093C4),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFD4F3FF),
+                onSecondaryContainer = Color(0xFF003147),
+                background = Color(0xFFECF6FF),
+                onBackground = Color(0xFF06182A),
+                surface = Color(0xFFE8F4FE),
+                onSurface = Color(0xFF06182A),
+                surfaceVariant = Color(0xFFD4E9FA),
+                onSurfaceVariant = Color(0xFF3A5A75),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color(0xFFF2F9FF),
+                surfaceContainer = Color(0xFFE8F4FE),
+                surfaceContainerHigh = Color(0xFFDBEEFC),
+                surfaceContainerHighest = Color(0xFFCBE4FA),
+                outline = Color(0x520077C2),
+                outlineVariant = Color(0x2B0077C2),
+                error = Color(0xFFD32F2F),
+                onError = Color.White
+            )
+        }
         ThemePalette.MaterialHue3 -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)

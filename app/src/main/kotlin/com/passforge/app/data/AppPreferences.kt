@@ -135,7 +135,7 @@ class AppPreferences(private val context: Context) {
             uiStyle = prefs[Keys.UI_STYLE]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() }
                 ?: UiStyle.LiquidGlass,
             themePalette = prefs[Keys.THEME_PALETTE]?.let { runCatching { ThemePalette.valueOf(it) }.getOrNull() }
-                ?: ThemePalette.AuroraViolet,
+                ?: ThemePalette.Tesseract,
             aliasDefaultDomain = prefs[Keys.ALIAS_DOMAIN] ?: "alias.local",
             gitRemoteUrl = prefs[Keys.GIT_REMOTE_URL].orEmpty(),
             gitBranch = prefs[Keys.GIT_BRANCH]?.ifBlank { "main" } ?: "main",

@@ -2,6 +2,7 @@ package com.passforge.app.ui.theme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -61,6 +62,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.passforge.app.data.ThemePalette
 import com.passforge.app.data.UiStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -76,6 +80,9 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 val LocalGlassBackdropHaze = compositionLocalOf<HazeState?> { null }
 val LocalGlassContentHaze = compositionLocalOf<HazeState?> { null }
@@ -128,6 +135,150 @@ fun LiquidGlassRoot(
     }
 }
 
+private val TESSERACT_VERTICES: List<FloatArray> = buildList {
+    for (x in intArrayOf(-1, 1)) {
+        for (y in intArrayOf(-1, 1)) {
+            for (z in intArrayOf(-1, 1)) {
+                for (w in intArrayOf(-1, 1)) {
+                    add(floatArrayOf(x.toFloat(), y.toFloat(), z.toFloat(), w.toFloat()))
+                }
+            }
+        }
+    }
+}
+
+private val TESSERACT_EDGES: List<Pair<Int, Int>> = buildList {
+    for (i in TESSERACT_VERTICES.indices) {
+        for (j in i + 1 until TESSERACT_VERTICES.size) {
+            val a = TESSERACT_VERTICES[i]
+            val b = TESSERACT_VERTICES[j]
+            var diff = 0
+            for (k in 0..3) if (a[k] != b[k]) diff++
+            if (diff == 1) add(i to j)
+        }
+    }
+}
+
+private fun DrawScope.drawTesseractHypercube(
+    center: Offset,
+    radius: Float,
+    angleXW: Float,
+    angleZW: Float,
+    coreColor: Color,
+    edgeColor: Color,
+    deepColor: Color,
+    alphaScale: Float,
+    strokeWidthPx: Float
+) {
+    val cosXW = cos(angleXW)
+    val sinXW = sin(angleXW)
+    val cosZW = cos(angleZW)
+    val sinZW = sin(angleZW)
+    // Gentle fixed tilt so both inner and outer cubes always read clearly in 3D space
+    val cosY = cos(0.55f)
+    val sinY = sin(0.55f)
+    val cosX = cos(0.38f)
+    val sinX = sin(0.38f)
+
+    val projected = Array(16) { Offset.Zero }
+    val depths = FloatArray(16)
+
+    for (i in TESSERACT_VERTICES.indices) {
+        val v = TESSERACT_VERTICES[i]
+        // 4D rotation in XW plane
+        val x1 = v[0] * cosXW - v[3] * sinXW
+        val w1 = v[0] * sinXW + v[3] * cosXW
+        val y1 = v[1]
+        val z1 = v[2]
+
+        // 4D rotation in ZW plane
+        val z2 = z1 * cosZW - w1 * sinZW
+        val w2 = z1 * sinZW + w1 * cosZW
+
+        // Perspective 4D -> 3D
+        val persp4 = 1f / (3.2f - w2)
+        val x3 = x1 * persp4
+        val y3 = y1 * persp4
+        val z3 = z2 * persp4
+
+        // Fixed 3D tilt (Y then X)
+        val rx = x3 * cosY + z3 * sinY
+        val rz = -x3 * sinY + z3 * cosY
+        val ry = y3 * cosX - rz * sinX
+        val rz2 = y3 * sinX + rz * cosX
+
+        val persp3 = 1f / (2.6f - rz2)
+        projected[i] = Offset(
+            center.x + rx * persp3 * radius * 3.0f,
+            center.y + ry * persp3 * radius * 3.0f
+        )
+        depths[i] = ((w2 + 1.5f) / 3f).coerceIn(0f, 1f)
+    }
+
+    // Sort edges back-to-front by average depth for subtle refractive layering
+    val sortedEdges = TESSERACT_EDGES.sortedBy { (a, b) -> (depths[a] + depths[b]) * 0.5f }
+    for ((a, b) in sortedEdges) {
+        val depth = (depths[a] + depths[b]) * 0.5f
+        val edgeAlpha = (0.28f + 0.72f * depth) * alphaScale
+        val color = if (depth > 0.62f) edgeColor else deepColor
+        drawLine(
+            color = color.copy(alpha = edgeAlpha),
+            start = projected[a],
+            end = projected[b],
+            strokeWidth = strokeWidthPx * (0.75f + 0.55f * depth),
+            cap = StrokeCap.Round
+        )
+    }
+
+    // Incandescent corner vertices
+    for (i in projected.indices) {
+        val d = depths[i]
+        drawCircle(
+            color = coreColor.copy(alpha = (0.25f + 0.75f * d) * alphaScale),
+            radius = strokeWidthPx * (1.2f + 1.1f * d),
+            center = projected[i]
+        )
+    }
+}
+
+/**
+ * Compact geometric Tesseract icon mark for Settings / previews.
+ */
+@Composable
+fun TesseractGlyph(
+    modifier: Modifier = Modifier,
+    isDark: Boolean = LocalIsDarkTheme.current
+) {
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val r = size.minDimension * 0.44f
+        val core = if (isDark) TesseractCore else Color(0xFF005AA3)
+        val edge = if (isDark) TesseractCyan else Color(0xFF0077C2)
+        val deep = if (isDark) TesseractBlue else Color(0xFF0099D6)
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(edge.copy(alpha = if (isDark) 0.55f else 0.30f), Color.Transparent),
+                center = center,
+                radius = size.minDimension * 0.56f
+            ),
+            radius = size.minDimension * 0.56f,
+            center = center
+        )
+        drawTesseractHypercube(
+            center = center,
+            radius = r,
+            angleXW = 0.52f,
+            angleZW = 0.34f,
+            coreColor = core,
+            edgeColor = edge,
+            deepColor = deep,
+            alphaScale = 0.95f,
+            strokeWidthPx = (size.minDimension * 0.048f).coerceAtLeast(1.1f)
+        )
+    }
+}
+
 @Composable
 fun PassForgeBackdrop(
     isDark: Boolean,
@@ -137,6 +288,105 @@ fun PassForgeBackdrop(
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val baseBg = MaterialTheme.colorScheme.background
+    val palette = LocalThemePalette.current
+
+    if (palette == ThemePalette.Tesseract) {
+        when (uiStyle) {
+            UiStyle.Minimal -> {
+                Box(modifier = modifier.background(baseBg))
+            }
+            UiStyle.Android18 -> {
+                val topGlow = primary.copy(alpha = if (isDark) 0.16f else 0.10f)
+                val midGlow = secondary.copy(alpha = if (isDark) 0.07f else 0.05f)
+                Canvas(
+                    modifier = modifier
+                        .background(baseBg)
+                        .background(Brush.verticalGradient(listOf(topGlow, midGlow, Color.Transparent)))
+                ) {
+                    val center = Offset(size.width * 0.78f, size.height * 0.18f)
+                    drawTesseractHypercube(
+                        center = center,
+                        radius = size.minDimension * 0.28f,
+                        angleXW = 0.48f,
+                        angleZW = 0.28f,
+                        coreColor = if (isDark) TesseractCore else primary,
+                        edgeColor = primary,
+                        deepColor = secondary,
+                        alphaScale = if (isDark) 0.16f else 0.10f,
+                        strokeWidthPx = 1.4.dp.toPx()
+                    )
+                }
+            }
+            UiStyle.LiquidGlass -> {
+                val transition = rememberInfiniteTransition(label = "tesseract")
+                val spin by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = (2.0 * PI).toFloat(),
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 36_000, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "tesseractSpin"
+                )
+                val pulse by transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 7_500, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "tesseractPulse"
+                )
+
+                val coreGlow = (if (isDark) TesseractCore else Color(0xFFFFFFFF)).copy(alpha = if (isDark) 0.18f + 0.06f * pulse else 0.55f)
+                val cyanHalo = (if (isDark) TesseractCyan else primary).copy(alpha = if (isDark) 0.30f + 0.08f * pulse else 0.18f)
+                val deepMist = (if (isDark) TesseractBlue else secondary).copy(alpha = if (isDark) 0.26f else 0.14f)
+
+                Canvas(modifier = modifier.background(baseBg)) {
+                    val w = size.width
+                    val h = size.height
+                    val cubeCenter = Offset(w * 0.5f, h * 0.30f)
+
+                    // Space Stone incandescent energy core behind the hypercube
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(coreGlow, cyanHalo, deepMist.copy(alpha = deepMist.alpha * 0.5f), Color.Transparent),
+                            center = cubeCenter,
+                            radius = w * (0.78f + 0.08f * pulse)
+                        ),
+                        radius = w * (0.78f + 0.08f * pulse),
+                        center = cubeCenter
+                    )
+
+                    // Secondary deep-space refraction glow at bottom corner
+                    val lowerCenter = Offset(w * (0.18f + 0.08f * pulse), h * 0.88f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(deepMist, Color.Transparent),
+                            center = lowerCenter,
+                            radius = w * 0.85f
+                        ),
+                        radius = w * 0.85f,
+                        center = lowerCenter
+                    )
+
+                    // Rotating 4D Tesseract hypercube wireframe
+                    drawTesseractHypercube(
+                        center = cubeCenter,
+                        radius = size.minDimension * 0.40f,
+                        angleXW = spin,
+                        angleZW = spin * 0.5f + 0.35f,
+                        coreColor = if (isDark) TesseractCore else primary,
+                        edgeColor = if (isDark) TesseractCyan else primary,
+                        deepColor = if (isDark) TesseractBlue else secondary,
+                        alphaScale = if (isDark) 0.26f else 0.16f,
+                        strokeWidthPx = 1.4.dp.toPx()
+                    )
+                }
+            }
+        }
+        return
+    }
 
     when (uiStyle) {
         UiStyle.Minimal -> {
@@ -225,12 +475,16 @@ fun GlassCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val uiStyle = LocalUiStyle.current
+    val isTesseract = LocalThemePalette.current == ThemePalette.Tesseract
     val hazeState = LocalGlassBackdropHaze.current
     val interactionSource = remember { MutableInteractionSource() }
-    val resolvedShape = shape ?: when (uiStyle) {
-        UiStyle.Android18 -> RoundedCornerShape(28.dp)
-        UiStyle.LiquidGlass -> RoundedCornerShape(22.dp)
-        UiStyle.Minimal -> RoundedCornerShape(16.dp)
+    val resolvedShape = shape ?: when {
+        isTesseract && uiStyle == UiStyle.LiquidGlass -> RoundedCornerShape(14.dp)
+        isTesseract && uiStyle == UiStyle.Android18 -> RoundedCornerShape(18.dp)
+        isTesseract -> RoundedCornerShape(10.dp)
+        uiStyle == UiStyle.Android18 -> RoundedCornerShape(28.dp)
+        uiStyle == UiStyle.LiquidGlass -> RoundedCornerShape(22.dp)
+        else -> RoundedCornerShape(16.dp)
     }
 
     val primary = MaterialTheme.colorScheme.primary
@@ -246,21 +500,31 @@ fun GlassCard(
         label = "glassCardScale"
     )
 
-    val fillBrush = remember(isDark, uiStyle, accentColor, surfaceHigh, surfaceLow) {
+    val fillBrush = remember(isDark, uiStyle, isTesseract, accentColor, surfaceHigh, surfaceLow) {
         when (uiStyle) {
             UiStyle.LiquidGlass -> if (isDark) {
-                Brush.linearGradient(
-                    colors = listOf(
-                        (accentColor ?: Color.White).copy(alpha = if (accentColor != null) 0.08f else 0.06f),
-                        surfaceHigh.copy(alpha = 0.80f),
-                        surfaceLow.copy(alpha = 0.90f)
+                if (isTesseract) {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            (accentColor ?: TesseractCyan).copy(alpha = if (accentColor != null) 0.10f else 0.08f),
+                            surfaceHigh.copy(alpha = 0.78f),
+                            surfaceLow.copy(alpha = 0.92f)
+                        )
                     )
-                )
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            (accentColor ?: Color.White).copy(alpha = if (accentColor != null) 0.08f else 0.06f),
+                            surfaceHigh.copy(alpha = 0.80f),
+                            surfaceLow.copy(alpha = 0.90f)
+                        )
+                    )
+                }
             } else {
                 Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.92f),
-                        (accentColor ?: surfaceHigh).copy(alpha = if (accentColor != null) 0.08f else 0.72f),
+                        Color.White.copy(alpha = 0.94f),
+                        (accentColor ?: surfaceHigh).copy(alpha = if (accentColor != null) 0.08f else 0.74f),
                         Color.White.copy(alpha = 0.86f)
                     )
                 )
@@ -277,28 +541,49 @@ fun GlassCard(
         }
     }
 
-    val rimBrush = remember(isDark, uiStyle, accentColor, primary, outlineVar) {
+    val rimBrush = remember(isDark, uiStyle, isTesseract, accentColor, primary, secondary, outlineVar) {
         when (uiStyle) {
             UiStyle.LiquidGlass -> if (isDark) {
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.20f),
-                        outlineVar.copy(alpha = 0.55f),
-                        Color.White.copy(alpha = 0.06f)
+                if (isTesseract) {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            TesseractCore.copy(alpha = 0.42f),
+                            primary.copy(alpha = 0.34f),
+                            secondary.copy(alpha = 0.16f),
+                            Color.Transparent
+                        )
                     )
-                )
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.20f),
+                            outlineVar.copy(alpha = 0.55f),
+                            Color.White.copy(alpha = 0.06f)
+                        )
+                    )
+                }
             } else {
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.88f),
-                        outlineVar.copy(alpha = 0.55f),
-                        Color.White.copy(alpha = 0.45f)
+                if (isTesseract) {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.96f),
+                            primary.copy(alpha = 0.32f),
+                            secondary.copy(alpha = 0.18f)
+                        )
                     )
-                )
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.88f),
+                            outlineVar.copy(alpha = 0.55f),
+                            Color.White.copy(alpha = 0.45f)
+                        )
+                    )
+                }
             }
             UiStyle.Android18 -> Brush.linearGradient(
                 listOf(
-                    outlineVar.copy(alpha = 0.75f),
+                    if (isTesseract) primary.copy(alpha = 0.30f) else outlineVar.copy(alpha = 0.75f),
                     outlineVar.copy(alpha = 0.45f)
                 )
             )
@@ -396,6 +681,8 @@ fun GlassIconOrb(
 ) {
     val isDark = LocalIsDarkTheme.current
     val uiStyle = LocalUiStyle.current
+    val isTesseract = LocalThemePalette.current == ThemePalette.Tesseract
+    val resolvedShape = if (isTesseract && shape == RoundedCornerShape(14.dp)) RoundedCornerShape(10.dp) else shape
     val fill = Brush.linearGradient(
         colors = listOf(
             accent.copy(alpha = if (isDark) 0.36f else 0.22f),
@@ -404,16 +691,16 @@ fun GlassIconOrb(
     )
     val rim = Brush.linearGradient(
         colors = listOf(
-            Color.White.copy(alpha = if (isDark && uiStyle == UiStyle.LiquidGlass) 0.42f else 0.70f),
-            accent.copy(alpha = 0.35f)
+            (if (isTesseract && isDark) TesseractCore else Color.White).copy(alpha = if (isDark && uiStyle == UiStyle.LiquidGlass) 0.48f else 0.72f),
+            accent.copy(alpha = if (isTesseract) 0.48f else 0.35f)
         )
     )
     Box(
         modifier = modifier
             .size(size)
-            .clip(shape)
+            .clip(resolvedShape)
             .background(fill)
-            .border(1.dp, rim, shape),
+            .border(1.dp, rim, resolvedShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -434,24 +721,29 @@ fun FloatingGlassDock(
 ) {
     val isDark = LocalIsDarkTheme.current
     val uiStyle = LocalUiStyle.current
+    val isTesseract = LocalThemePalette.current == ThemePalette.Tesseract
     val contentHaze = LocalGlassContentHaze.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val outlineVar = MaterialTheme.colorScheme.outlineVariant
-    val pillShape = if (uiStyle == UiStyle.Minimal) RoundedCornerShape(20.dp) else RoundedCornerShape(34.dp)
+    val pillShape = when {
+        isTesseract -> RoundedCornerShape(20.dp)
+        uiStyle == UiStyle.Minimal -> RoundedCornerShape(20.dp)
+        else -> RoundedCornerShape(34.dp)
+    }
 
     val dockSurface = when (uiStyle) {
         UiStyle.LiquidGlass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.62f else 0.72f)
         UiStyle.Android18 -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f)
         UiStyle.Minimal -> MaterialTheme.colorScheme.surfaceContainer
     }
-    val dockRim = remember(isDark, uiStyle, primary, secondary, outlineVar) {
+    val dockRim = remember(isDark, uiStyle, isTesseract, primary, secondary, outlineVar) {
         when (uiStyle) {
             UiStyle.LiquidGlass -> if (isDark) {
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.42f),
-                        primary.copy(alpha = 0.30f),
+                        (if (isTesseract) TesseractCore else Color.White).copy(alpha = if (isTesseract) 0.50f else 0.42f),
+                        primary.copy(alpha = if (isTesseract) 0.38f else 0.30f),
                         secondary.copy(alpha = 0.24f),
                         Color.White.copy(alpha = 0.12f)
                     )
@@ -474,8 +766,9 @@ fun FloatingGlassDock(
         }
     }
 
-    val dockGlassStyle = remember(isDark, dockSurface, uiStyle) {
-        val bgColor = if (isDark) Color(0xFF0A0816) else Color(0xFFF3F6FF)
+    val surfaceLowest = MaterialTheme.colorScheme.surfaceContainerLowest
+    val dockGlassStyle = remember(isDark, dockSurface, uiStyle, surfaceLowest) {
+        val bgColor = if (isDark) surfaceLowest else Color(0xFFF3F8FF)
         HazeStyle(
             backgroundColor = bgColor,
             tint = HazeTint(dockSurface),
@@ -539,7 +832,7 @@ fun FloatingGlassDock(
                 label = "glassDockIndicator"
             )
 
-            val indicatorShape = if (uiStyle == UiStyle.Minimal) RoundedCornerShape(16.dp) else RoundedCornerShape(28.dp)
+            val indicatorShape = if (isTesseract || uiStyle == UiStyle.Minimal) RoundedCornerShape(16.dp) else RoundedCornerShape(28.dp)
             Box(
                 modifier = Modifier
                     .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
@@ -629,24 +922,27 @@ fun FloatingGlassFab(
 ) {
     val isDark = LocalIsDarkTheme.current
     val uiStyle = LocalUiStyle.current
+    val isTesseract = LocalThemePalette.current == ThemePalette.Tesseract
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
-    val shape = RoundedCornerShape(20.dp)
+    val shape = if (isTesseract) RoundedCornerShape(14.dp) else RoundedCornerShape(20.dp)
     val rim = Brush.linearGradient(
         listOf(
-            Color.White.copy(alpha = if (isDark) 0.50f else 0.88f),
-            secondary.copy(alpha = 0.40f)
+            (if (isTesseract) TesseractCore else Color.White).copy(alpha = if (isDark) 0.62f else 0.90f),
+            secondary.copy(alpha = if (isTesseract) 0.55f else 0.40f)
         )
     )
-    val bgBrush = if (uiStyle == UiStyle.Android18) {
-        Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primaryContainer))
-    } else {
-        Brush.linearGradient(listOf(primary, secondary))
+    val bgBrush = when {
+        uiStyle == UiStyle.Android18 -> Brush.linearGradient(
+            listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.primaryContainer)
+        )
+        isTesseract && isDark -> Brush.linearGradient(listOf(TesseractCore.copy(alpha = 0.95f), primary, secondary))
+        else -> Brush.linearGradient(listOf(primary, secondary))
     }
     val fgTint = if (uiStyle == UiStyle.Android18) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        if (isDark) Color(0xFF0A0816) else Color.White
+        MaterialTheme.colorScheme.onPrimary
     }
 
     Box(
@@ -692,11 +988,19 @@ fun glassTextFieldColors(): TextFieldColors {
     val onSurfaceVar = MaterialTheme.colorScheme.onSurfaceVariant
 
     val focusedBg = when (uiStyle) {
-        UiStyle.LiquidGlass -> if (isDark) Color(0x70211C3B) else Color(0xE0FFFFFF)
+        UiStyle.LiquidGlass -> if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+        } else {
+            Color(0xE6FFFFFF)
+        }
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val unfocusedBg = when (uiStyle) {
-        UiStyle.LiquidGlass -> if (isDark) Color(0x5217142B) else Color(0xB8FFFFFF)
+        UiStyle.LiquidGlass -> if (isDark) {
+            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.62f)
+        } else {
+            Color(0xC2FFFFFF)
+        }
         else -> MaterialTheme.colorScheme.surfaceContainerLow
     }
 
