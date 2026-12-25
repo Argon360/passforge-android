@@ -19,7 +19,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PassForge"
+rootProject.name = "Tesseract"
 include(":core")
 include(":app")
 include(":cli")

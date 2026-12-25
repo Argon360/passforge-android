@@ -33,11 +33,13 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +69,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.view.autofill.AutofillManager
+import com.passforge.app.BuildConfig
 import com.passforge.app.data.AppLockMode
 import com.passforge.app.data.AppPreferences
 import com.passforge.app.data.PassForgeSettings
@@ -102,6 +107,8 @@ import com.passforge.app.ui.theme.TesseractGlyph
 import com.passforge.app.ui.theme.glassTextFieldColors
 import com.passforge.app.ui.theme.glassTopAppBarColors
 import com.passforge.app.ui.theme.palettePreviewColor
+import com.passforge.app.update.AppUpdateRelease
+import com.passforge.app.update.AppUpdater
 import com.passforge.core.alias.AliasRelayProvider
 import com.passforge.core.transfer.ExportFormat
 import com.passforge.core.transfer.ImportExportEngine
@@ -117,7 +124,8 @@ private enum class SettingsSection(val title: String) {
     GitSync("Private Git Encrypted Sync"),
     ImportExport("Import & Export Backups"),
     Appearance("Appearance & Themes"),
-    AliasRelay("Email Alias Relay")
+    AliasRelay("Email Alias Relay"),
+    AppUpdates("App Updates")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -321,7 +329,7 @@ fun SettingsScreen(
                         SettingsNavRow(
                             icon = Icons.Default.Download,
                             title = "Import & Export Backups",
-                            subtitle = "PassForge, Proton Pass, Bitwarden, 1Password, CSV, JSON",
+                            subtitle = "Tesseract, Proton Pass, Bitwarden, 1Password, CSV, JSON",
                             onClick = { sectionName = SettingsSection.ImportExport.name }
                         )
                     }
@@ -341,6 +349,13 @@ fun SettingsScreen(
                             subtitle = "${settings.aliasRelayProvider.label} • ${settings.aliasDefaultDomain}",
                             onClick = { sectionName = SettingsSection.AliasRelay.name }
                         )
+                        SettingsInsetDivider()
+                        SettingsNavRow(
+                            icon = Icons.Default.SystemUpdate,
+                            title = "App Updates",
+                            subtitle = "Build from Git & install update • v$versionName",
+                            onClick = { sectionName = SettingsSection.AppUpdates.name }
+                        )
                     }
 
                     val activeItemCount = unlocked.items.count { !it.isTrashed }
@@ -351,7 +366,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            "PassForge v$versionName",
+                            "Tesseract v$versionName (build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -500,9 +515,9 @@ fun SettingsScreen(
 
                     GlassBanner(
                         text = if (isAutofillActive) {
-                            "PassForge is active as your Android Autofill Service."
+                            "Tesseract is active as your Android Autofill Service."
                         } else {
-                            "PassForge is not active yet — tap 'Set PassForge as Android Autofill Service' below to turn it on."
+                            "Tesseract is not active yet — tap 'Set Tesseract as Android Autofill Service' below to turn it on."
                         },
                         accent = if (isAutofillActive) SuccessGreen else MaterialTheme.colorScheme.error
                     )
@@ -511,7 +526,7 @@ fun SettingsScreen(
                     SettingsGroupCard {
                         SettingsActionRow(
                             icon = Icons.Default.Key,
-                            title = "Set PassForge as Android Autofill Service",
+                            title = "Set Tesseract as Android Autofill Service",
                             subtitle = "Fill usernames, passwords, and 2FA across apps & browsers",
                             onClick = {
                                 repo.suppressNextAutoLock()
@@ -522,7 +537,7 @@ fun SettingsScreen(
                                         }
                                     )
                                 }.onFailure {
-                                    publishStatus("Open Android Settings > Passwords & Autofill to select PassForge.")
+                                    publishStatus("Open Android Settings > Passwords & Autofill to select Tesseract.")
                                 }
                             }
                         )
@@ -530,7 +545,7 @@ fun SettingsScreen(
                             SettingsInsetDivider()
                             SettingsActionRow(
                                 icon = Icons.Default.Security,
-                                title = "Enable PassForge for Passkeys & Passwords",
+                                title = "Enable Tesseract for Passkeys & Passwords",
                                 subtitle = "Android 14+ Credential Manager provider",
                                 onClick = {
                                     repo.suppressNextAutoLock()
@@ -541,7 +556,7 @@ fun SettingsScreen(
                                             }
                                         )
                                     }.onFailure {
-                                        publishStatus("Open Android Settings > Passwords, passkeys & accounts to enable PassForge.")
+                                        publishStatus("Open Android Settings > Passwords, passkeys & accounts to enable Tesseract.")
                                     }
                                 }
                             )
@@ -711,7 +726,7 @@ fun SettingsScreen(
                         SettingsActionRow(
                             icon = Icons.Default.Download,
                             title = "Import Passwords / Vault",
-                            subtitle = if (transferBusy) "Importing..." else "PassForge, Proton, Bitwarden, 1Password, KeePass, CSV, JSON, XML",
+                            subtitle = if (transferBusy) "Importing..." else "Tesseract, Proton, Bitwarden, 1Password, KeePass, CSV, JSON, XML",
                             enabled = !transferBusy,
                             onClick = {
                                 repo.suppressNextAutoLock()
@@ -742,7 +757,7 @@ fun SettingsScreen(
                         SettingsActionRow(
                             icon = Icons.Default.Upload,
                             title = "Export JSON",
-                            subtitle = "Unencrypted PassForge JSON archive",
+                            subtitle = "Unencrypted Tesseract JSON archive",
                             enabled = !transferBusy,
                             onClick = { launchExport(ExportFormat.PassForgeJson) }
                         )
@@ -1053,6 +1068,253 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Save Local-Only Mode") }
+                            }
+                        }
+                    }
+                }
+
+                SettingsSection.AppUpdates -> {
+                    var checkingUpdate by remember { mutableStateOf(false) }
+                    var downloadingUpdate by remember { mutableStateOf(false) }
+                    var downloadProgress by remember { mutableFloatStateOf(0f) }
+                    var latestRelease by remember { mutableStateOf<AppUpdateRelease?>(null) }
+                    var updateStatus by remember { mutableStateOf<String?>(null) }
+                    var updateIsError by remember { mutableStateOf(false) }
+                    var dispatchToken by remember { mutableStateOf("") }
+                    var dispatchBranch by remember { mutableStateOf("main") }
+                    var dispatchingBuild by remember { mutableStateOf(false) }
+
+                    GlassBanner(
+                        text = "Android can't compile Gradle/Kotlin APKs on-device, so updates build cleanly from Git on GitHub Actions (${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME}). Every APK is verified via SHA-256 before installing.",
+                        accent = MaterialTheme.colorScheme.secondary
+                    )
+
+                    SettingsSectionHeader("Installed Build")
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "Tesseract v$versionName (build ${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Source: github.com/${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                enabled = !checkingUpdate && !downloadingUpdate,
+                                onClick = {
+                                    checkingUpdate = true
+                                    updateStatus = null
+                                    updateIsError = false
+                                    scope.launch {
+                                        AppUpdater.checkLatestRelease()
+                                            .onSuccess { rel ->
+                                                latestRelease = rel
+                                                updateStatus = if (rel.isNewerThan(versionName)) {
+                                                    "Update available: ${rel.tagName}"
+                                                } else {
+                                                    "Latest Git build (${rel.tagName}) is ready to reinstall."
+                                                }
+                                            }
+                                            .onFailure { err ->
+                                                updateIsError = true
+                                                updateStatus = "Update check failed: ${err.message}"
+                                            }
+                                        checkingUpdate = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (checkingUpdate) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Check for Updates")
+                                }
+                            }
+                        }
+                    }
+
+                    updateStatus?.let { msg ->
+                        GlassBanner(
+                            text = msg,
+                            accent = if (updateIsError) DangerRed else SuccessGreen
+                        )
+                    }
+
+                    latestRelease?.let { rel ->
+                        val isNewer = rel.isNewerThan(versionName)
+                        val sizeMb = if (rel.apkSizeBytes > 0) {
+                            "%.1f MB".format(rel.apkSizeBytes / (1024.0 * 1024.0))
+                        } else {
+                            "Unknown size"
+                        }
+                        SettingsSectionHeader(if (isNewer) "Update Available" else "Latest Git Release")
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            accentColor = if (isNewer) SuccessGreen else MaterialTheme.colorScheme.primary
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(rel.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${rel.apkName} • $sizeMb" +
+                                        (if (rel.publishedAt.isNotBlank()) " • ${rel.publishedAt.take(10)}" else ""),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (rel.releaseNotes.isNotBlank()) {
+                                    Text(
+                                        rel.releaseNotes.take(400),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (downloadingUpdate) {
+                                    LinearProgressIndicator(
+                                        progress = { downloadProgress },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text(
+                                        "Downloading & verifying SHA-256... ${(downloadProgress * 100).toInt()}%",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                Button(
+                                    enabled = !downloadingUpdate && !checkingUpdate,
+                                    onClick = {
+                                        if (!AppUpdater.canInstallUpdates(context)) {
+                                            repo.suppressNextAutoLock()
+                                            updateStatus = "Enable 'Install unknown apps' for Tesseract, then tap Install again."
+                                            updateIsError = false
+                                            runCatching { AppUpdater.openInstallPermissionSettings(context) }
+                                                .onFailure {
+                                                    updateIsError = true
+                                                    updateStatus = "Open Android Settings > Apps > Tesseract > Install unknown apps."
+                                                }
+                                            return@Button
+                                        }
+                                        downloadingUpdate = true
+                                        downloadProgress = 0f
+                                        updateStatus = null
+                                        updateIsError = false
+                                        scope.launch {
+                                            AppUpdater.downloadAndVerifyApk(context, rel) { p ->
+                                                downloadProgress = p
+                                            }.onSuccess { verified ->
+                                                val shaNote = if (verified.checksumVerified) "SHA-256 verified" else "Checksum unavailable"
+                                                updateStatus = "$shaNote • Launching installer..."
+                                                repo.suppressNextAutoLock()
+                                                AppUpdater.launchInstaller(context, verified.file)
+                                                    .onFailure { err ->
+                                                        updateIsError = true
+                                                        updateStatus = "Could not launch installer: ${err.message}"
+                                                    }
+                                            }.onFailure { err ->
+                                                updateIsError = true
+                                                updateStatus = "Update failed: ${err.message}"
+                                            }
+                                            downloadingUpdate = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (isNewer) "Download & Install Update" else "Reinstall Latest Git Build")
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSectionHeader("Build Fresh APK from Git")
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Every push to main automatically builds a new APK on GitHub Actions. Optionally trigger a manual rebuild here with a GitHub token (actions:write, kept only in memory).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = dispatchBranch,
+                                onValueChange = { dispatchBranch = it },
+                                label = { Text("Branch") },
+                                singleLine = true,
+                                colors = glassTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = dispatchToken,
+                                onValueChange = { dispatchToken = it },
+                                label = { Text("GitHub PAT (actions:write, optional)") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                colors = glassTextFieldColors(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                enabled = !dispatchingBuild && dispatchToken.isNotBlank(),
+                                onClick = {
+                                    dispatchingBuild = true
+                                    updateStatus = null
+                                    updateIsError = false
+                                    val tok = dispatchToken
+                                    dispatchToken = ""
+                                    scope.launch {
+                                        AppUpdater.triggerGitHubBuild(tok, dispatchBranch)
+                                            .onSuccess {
+                                                updateStatus = "Build triggered on GitHub Actions ($dispatchBranch). Check back in ~2–3 min to install it."
+                                            }
+                                            .onFailure { err ->
+                                                updateIsError = true
+                                                updateStatus = err.message ?: "Failed to trigger build"
+                                            }
+                                        dispatchingBuild = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (dispatchingBuild) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text("Trigger Fresh Git Build")
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        repo.suppressNextAutoLock()
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.RELEASES_PAGE_URL)))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text("Releases")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        repo.suppressNextAutoLock()
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdater.ACTIONS_PAGE_URL)))
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text("Actions")
+                                }
                             }
                         }
                     }

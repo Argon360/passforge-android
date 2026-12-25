@@ -1,6 +1,6 @@
-# PassForge Documentation & Reports
+# Tesseract Documentation & Reports
 
-This directory contains the architecture documentation, user manual, version log, bug audit log, and test verification reports for PassForge Android (`v1.0.10`).
+This directory contains the architecture documentation, user manual, version log, bug audit log, and test verification reports for Tesseract Android (`v1.0.10`).
 
 ## Contents
 
@@ -20,4 +20,4 @@ Generated binary artifacts and HTML/SARIF build reports remain outside source co
 - **Debug & Instrumentation Test APKs:** `app/build/outputs/apk/debug/` and `app/build/outputs/apk/androidTest/debug/`
 - **Android Lint HTML / SARIF / Text Reports:** `app/build/reports/lint-results-debug.html` (`.sarif`, `.txt`, `.xml`)
 - **Gradle Test HTML Reports:** `core/build/reports/tests/test/index.html`, `cli/build/reports/tests/test/index.html`, `app/build/reports/tests/testDebugUnitTest/index.html`
-- **GitHub Releases:** [PassForge Releases](https://github.com/Argon360/tesseract/releases)
+- **GitHub Releases:** [Tesseract Releases](https://github.com/Argon360/tesseract/releases)

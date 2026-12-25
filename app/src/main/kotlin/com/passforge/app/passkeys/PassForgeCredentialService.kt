@@ -61,7 +61,7 @@ class PassForgeCredentialService : CredentialProviderService() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             val response = BeginGetCredentialResponse.Builder()
-                .addAuthenticationAction(AuthenticationAction.Builder("Unlock PassForge", pi).build())
+                .addAuthenticationAction(AuthenticationAction.Builder("Unlock Tesseract", pi).build())
                 .build()
             callback.onResult(response)
             return
@@ -73,7 +73,7 @@ class PassForgeCredentialService : CredentialProviderService() {
 
         val entries = buildCredentialEntries(this, repo, authState, request, callingPkg, callingDomain)
         if (entries.isEmpty()) {
-            callback.onError(NoCredentialException("No matching credentials in PassForge"))
+            callback.onError(NoCredentialException("No matching credentials in Tesseract"))
         } else {
             callback.onResult(BeginGetCredentialResponse.Builder().setCredentialEntries(entries).build())
         }
@@ -99,8 +99,8 @@ class PassForgeCredentialService : CredentialProviderService() {
         )
 
         val entryTitle = when (request) {
-            is BeginCreatePublicKeyCredentialRequest -> "PassForge Passkey"
-            is BeginCreatePasswordCredentialRequest -> "PassForge Password"
+            is BeginCreatePublicKeyCredentialRequest -> "Tesseract Passkey"
+            is BeginCreatePasswordCredentialRequest -> "Tesseract Password"
             else -> {
                 callback.onError(CreateCredentialNoCreateOptionException("Unsupported credential type"))
                 return
@@ -118,16 +118,16 @@ class PassForgeCredentialService : CredentialProviderService() {
                 is BeginCreatePublicKeyCredentialRequest -> {
                     val rpName = runCatching {
                         WebAuthnCodec.parseCreateRequestJson(request.requestJson).rpName
-                    }.getOrDefault("PassForge")
+                    }.getOrDefault("Tesseract")
                     "Save passkey for $rpName locally"
                 }
                 else -> "Save login in your encrypted vault"
             }
         } else {
-            "Unlock PassForge to save"
+            "Unlock Tesseract to save"
         }
 
-        val createEntry = CreateEntry.Builder("PassForge", pi)
+        val createEntry = CreateEntry.Builder("Tesseract", pi)
             .setDescription("$entryTitle • $description")
             .setPasswordCredentialCount(pwCount)
             .setPublicKeyCredentialCount(pkCount)
@@ -183,7 +183,7 @@ class PassForgeCredentialService : CredentialProviderService() {
                             val userLabel = pk.userName.ifBlank { pk.userDisplayName }.ifBlank { item.title }
                             entries.add(
                                 PublicKeyCredentialEntry.Builder(context, userLabel, pi, option)
-                                    .setDisplayName("${pk.rpName.ifBlank { pk.rpId }} (PassForge)")
+                                    .setDisplayName("${pk.rpName.ifBlank { pk.rpId }} (Tesseract)")
                                     .build()
                             )
                         }

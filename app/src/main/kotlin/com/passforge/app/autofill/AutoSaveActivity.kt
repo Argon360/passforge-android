@@ -74,7 +74,7 @@ class AutoSaveActivity : FragmentActivity() {
                         contentColor = MaterialTheme.colorScheme.onBackground,
                         topBar = {
                             TopAppBar(
-                                title = { Text("Save Login to PassForge") },
+                                title = { Text("Save Login to Tesseract") },
                                 colors = glassTopAppBarColors()
                             )
                         }
@@ -87,7 +87,7 @@ class AutoSaveActivity : FragmentActivity() {
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (authState !is VaultAuthState.Unlocked) {
-                                Text("Unlock PassForge first to save credentials.")
+                                Text("Unlock Tesseract first to save credentials.")
                                 Button(onClick = { finish() }) { Text("Close") }
                             } else {
                                 val unlocked = authState as VaultAuthState.Unlocked

@@ -157,7 +157,7 @@ object EmailAliasRelayEngine {
                 val existing = PassForgeJson.parseToJsonElement(existingRaw).asObj()?.get("result").asObj()
                     ?: error("Cloudflare rule not found")
                 val updated = buildJsonObject {
-                    put("name", existing["name"].str() ?: "PassForge Alias")
+                    put("name", existing["name"].str() ?: "Tesseract Alias")
                     put("enabled", targetEnabled)
                     existing["matchers"]?.let { put("matchers", it) }
                     existing["actions"]?.let { put("actions", it) }
@@ -215,7 +215,7 @@ object EmailAliasRelayEngine {
         )
         val payload = buildJsonObject {
             put("domain", domain)
-            put("description", note.ifBlank { prefixHint.ifBlank { "PassForge" } })
+            put("description", note.ifBlank { prefixHint.ifBlank { "Tesseract" } })
         }.toString()
         val resp = httpJson("POST", "$base/api/v1/aliases", headers, payload)
         val data = PassForgeJson.parseToJsonElement(resp).asObj()?.get("data").asObj()
@@ -245,7 +245,7 @@ object EmailAliasRelayEngine {
 
         val alias = UsernameGenerator.generateAliasEmail(prefixHint, domain)
         val payload = buildJsonObject {
-            put("name", "PassForge: $alias")
+            put("name", "Tesseract: $alias")
             put("enabled", true)
             put(
                 "matchers",

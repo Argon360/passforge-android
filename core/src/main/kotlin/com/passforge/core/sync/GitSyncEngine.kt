@@ -18,7 +18,7 @@ data class GitSyncConfig(
     val branch: String = "main",
     val username: String = "git",
     val token: String = "",
-    val authorName: String = "PassForge Sync",
+    val authorName: String = "Tesseract Sync",
     val authorEmail: String = "sync@passforge.local"
 )
 
@@ -100,7 +100,7 @@ object GitSyncEngine {
                 status.removed.isNotEmpty() ||
                 status.missing.isNotEmpty()
 
-            val commitMsg = "PassForge encrypted sync (${merged.vaults.size} vaults, ${merged.items.size} items)"
+            val commitMsg = "Tesseract encrypted sync (${merged.vaults.size} vaults, ${merged.items.size} items)"
             if (hasChanges) {
                 g.commit()
                     .setAuthor(config.authorName, config.authorEmail)
@@ -156,7 +156,7 @@ object GitSyncEngine {
         creds?.let { cloneCmd.setCredentialsProvider(it) }
         cloneCmd.call().close()
         readSnapshotFromDir(repoDir)
-            ?: error("Remote repository does not contain a PassForge manifest.json")
+            ?: error("Remote repository does not contain a Tesseract manifest.json")
     }
 
     private fun openOrInitRepo(repoDir: File, config: GitSyncConfig): Git {

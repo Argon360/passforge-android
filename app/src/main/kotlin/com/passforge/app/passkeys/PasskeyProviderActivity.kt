@@ -113,7 +113,7 @@ class PasskeyProviderActivity : FragmentActivity() {
                                     if (entries.isEmpty()) {
                                         PendingIntentHandler.setGetCredentialException(
                                             reply,
-                                            NoCredentialException("No matching credentials in PassForge")
+                                            NoCredentialException("No matching credentials in Tesseract")
                                         )
                                     } else {
                                         PendingIntentHandler.setBeginGetCredentialResponse(
@@ -214,7 +214,7 @@ class PasskeyProviderActivity : FragmentActivity() {
                                 contentColor = MaterialTheme.colorScheme.onBackground,
                                 topBar = {
                                     TopAppBar(
-                                        title = { Text("PassForge Credential") },
+                                        title = { Text("Tesseract Credential") },
                                         colors = glassTopAppBarColors()
                                     )
                                 }

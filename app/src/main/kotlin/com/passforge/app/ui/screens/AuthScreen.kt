@@ -85,16 +85,10 @@ fun AuthScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            GlassIconOrb(
-                icon = Icons.Default.Lock,
-                accent = ProtonViolet,
-                size = 72.dp,
-                iconSize = 34.dp,
-                shape = RoundedCornerShape(22.dp)
-            )
-            Spacer(Modifier.height(14.dp))
+            com.passforge.app.ui.theme.TesseractGlyph(modifier = Modifier.size(84.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                text = "PassForge",
+                text = "Tesseract",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )

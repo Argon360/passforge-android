@@ -55,7 +55,7 @@ class PassForgeCliEngine(private val vaultDir: File) {
 
     fun unlock(masterPassword: CharArray): CliVaultState {
         val snapshot = GitSyncEngine.readSnapshotFromDir(vaultDir)
-            ?: error("No PassForge vault found in ${vaultDir.absolutePath}")
+            ?: error("No Tesseract vault found in ${vaultDir.absolutePath}")
         val rootKey = VaultCrypto.unlockRootKey(masterPassword, snapshot.manifest)
         val vaults = mutableListOf<Vault>()
         val vaultKeys = mutableMapOf<String, EncryptionKey>()
@@ -223,7 +223,7 @@ private fun promptPassword(prompt: String): CharArray {
 private fun printUsage() {
     println(
         """
-        PassForge Companion CLI
+        Tesseract Companion CLI
         Commands:
           init                    Initialize local encrypted vault
           list                    List unlocked vault items

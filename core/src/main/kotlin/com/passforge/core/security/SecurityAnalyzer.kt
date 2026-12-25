@@ -216,7 +216,7 @@ object SecurityAnalyzer {
             connectTimeout = 8_000
             readTimeout = 8_000
             setRequestProperty("Add-Padding", "true")
-            setRequestProperty("User-Agent", "PassForge-Android")
+            setRequestProperty("User-Agent", "Tesseract-Android")
         }
         try {
             val code = conn.responseCode

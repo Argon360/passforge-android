@@ -1,21 +1,22 @@
-# PassForge
+# Tesseract
 
 **Your passwords. Your devices. Your cloud. Zero subscriptions.**
 
-PassForge is an open-source, offline-first password manager for Android — paired with a companion desktop CLI — built for people who want every premium security feature without trusting a company's hosted servers or paying a monthly fee.
+Tesseract *(formerly PassForge)* is an open-source, offline-first password manager for Android — paired with a companion desktop CLI — built for people who want every premium security feature without trusting a company's hosted servers or paying a monthly fee.
 
-No PassForge servers. No accounts. No analytics or trackers. No automatic cloud backup behind your back.
+No Tesseract servers. No accounts. No analytics or trackers. No automatic cloud backup behind your back.
 
 ---
 
-## Why PassForge Stands Out
+## Why Tesseract Stands Out
 
-Most password managers lock 2FA authenticators, email aliases, watchtower checks, or multi-device sync behind paid plans — and still keep your vault on their infrastructure. PassForge puts all of it in your hands:
+Most password managers lock 2FA authenticators, email aliases, watchtower checks, or multi-device sync behind paid plans — and still keep your vault on their infrastructure. Tesseract puts all of it in your hands:
 
 - **Your own private Git repo is your cloud** — Back up and sync your encrypted vault across devices using GitHub, GitLab, Gitea, or any self-hosted Git repository (with optional automatic sync on changes and unlock). Edited the same item offline on two devices? A built-in **conflict resolver** lets you review both versions and choose **Keep Local**, **Keep Remote**, or **Keep Both**.
 - **Built-in email alias relays** — Provision, manage, pause, and reactivate real forwarding aliases directly inside your vault with native integrations for **SimpleLogin**, **addy.io (AnonAddy)**, and **Cloudflare Email Routing** — or keep local placeholder aliases when working offline.
 - **Built-in 2FA authenticator & QR scanner** — Use the dedicated **2FA Codes** view with live countdown timers and one-tap copy, scan standard `otpauth://` QR codes, or scan **Google Authenticator** migration QR codes and pick the account to save straight into a login.
-- **Tesseract Theme Studio & Liquid Glass design** — Default **Tesseract** theme inspired by a cosmic ice-blue hypercube (animated 4D wireframe backdrop, Space Stone energy core, faceted crystalline glass rims, and glacial light mode), plus three UI styles (**Liquid Glass**, **Android 18**, and **Clean**), seven color themes (including wallpaper-reactive **Material Hue 3** on Android 12+), Dark/Light/System modes, and optional installed app icon badges.
+- **Tesseract Theme Studio & Liquid Glass design** — Default **Tesseract** theme inspired by a cosmic ice-blue hypercube (animated 4D wireframe backdrop, Space Stone energy core, faceted crystalline glass rims, custom cube launcher icon, and glacial light mode), plus three UI styles (**Liquid Glass**, **Android 18**, and **Clean**), seven color themes (including wallpaper-reactive **Material Hue 3** on Android 12+), Dark/Light/System modes, and optional installed app icon badges.
+- **In-app Git updates** — Check for updates right inside **Settings → App Updates**, optionally trigger a fresh **GitHub Actions** build from `main`, download the latest APK built from Git, verify its **SHA-256 checksum**, and install it as an in-place update.
 - **One-time passphrase item sharing** — Share a single vault entry (`.passforge.enc.json`) protected with its own passphrase, without exposing the rest of your vault.
 - **Companion desktop CLI** — Access the exact same encrypted vault from your terminal: list items, pull logins and live 2FA codes, generate passwords or passphrases, run Watchtower reports, and sync with your private Git repo.
 - **Frictionless paste-to-import** — Migrate by choosing a backup file *or* pasting exported text straight into the app without saving temporary files to disk.
@@ -24,7 +25,7 @@ Most password managers lock 2FA authenticators, email aliases, watchtower checks
 
 ## Everything You Can Store & Organize
 
-PassForge covers **8 item categories** in one searchable, encrypted vault:
+Tesseract covers **8 item categories** in one searchable, encrypted vault:
 
 | Category | What's Included |
 | --- | --- |
@@ -52,7 +53,7 @@ Plus:
 - **Passkeys & Passwords (Android 14+):** Register, store, and sign in with passkeys alongside saved passwords through Android's Credential Manager.
 - **Generators with Encrypted History:** Generate random passwords (8–64 characters), memorable passphrases (3–12 words with 7 separator styles), usernames, email aliases, and SSH keys — keeping up to 50 recent generated passwords in encrypted **14-day history** synced with your vault.
 - **Search Everything:** Filter instantly across titles, emails, usernames, websites, app package names, `#tags`, forwarding addresses, Wi-Fi SSIDs, notes, SSH keys, and custom fields.
-- **Launcher Shortcuts & Quick Settings Tile:** Long-press the app icon to jump straight to *New Login*, *Generate Password*, *2FA Codes*, or *Lock Vault* — or drop the PassForge tile into Quick Settings to lock or open your vault in one tap.
+- **Launcher Shortcuts & Quick Settings Tile:** Long-press the app icon to jump straight to *New Login*, *Generate Password*, *2FA Codes*, or *Lock Vault* — or drop the Tesseract tile into Quick Settings to lock or open your vault in one tap.
 
 ---
 
@@ -68,19 +69,19 @@ Plus:
 
 ## Easy Migration & Portable Backups
 
-PassForge auto-detects and imports from:
+Tesseract auto-detects and imports from:
 
 - **Password managers:** Proton Pass (`JSON` / `ZIP`), Bitwarden (`JSON` / `CSV`), 1Password (`.1pux` / `.1pif` / `CSV`), KeePass (`XML` / `CSV` export), LastPass, Dashlane, and Keeper
 - **Browsers & OS vaults:** Chrome, Edge, Brave, Firefox, and Safari / Apple Passwords
-- **PassForge formats:** Encrypted `.passforge.enc.json` backups, plain `JSON` backups, `CSV`, and direct pasted text
+- **Tesseract / PassForge formats:** Encrypted `.passforge.enc.json` backups, plain `JSON` backups, `CSV`, and direct pasted text
 
 Export anytime to encrypted backups, JSON, or CSV — your data is never locked in.
 
 ---
 
-## Get PassForge
+## Get Tesseract
 
-- **Download APK (Android 8.1+):** Get the latest signed release with SHA-256 checksums from [GitHub Releases](https://github.com/Argon360/tesseract/releases/latest).
+- **Download APK (Android 8.1+):** Get the latest signed release with SHA-256 checksums from [GitHub Releases](https://github.com/Argon360/tesseract/releases/latest) (or update in-place via **Settings → App Updates**).
 - **User Manual:** Walkthroughs for setup, Chrome autofill, passkeys, Watchtower, Git sync, backups, and the companion CLI are in [docs/USER_MANUAL.md](docs/USER_MANUAL.md) (mirrored at [USER_MANUAL.md](USER_MANUAL.md)).
 - **Want to know how it works under the hood?** Browse the full [Documentation Hub](docs/README.md):
   - [Architecture & Security Design](docs/ARCHITECTURE.md)

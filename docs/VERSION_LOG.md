@@ -1,4 +1,4 @@
-# PassForge Version Log
+# Tesseract Version Log
 
 All releases publish signed APKs and `.sha256` checksums on [GitHub Releases](https://github.com/Argon360/tesseract/releases). For detailed commit-linked notes, see [CHANGELOG.md](../CHANGELOG.md).
 

@@ -63,8 +63,8 @@ data class EncryptedBackupFile(
 )
 
 enum class ImportFormat(val displayName: String, val requiresPassword: Boolean = false) {
-    PassForgeEncrypted("PassForge Encrypted Backup", requiresPassword = true),
-    PassForgeJson("PassForge JSON Backup"),
+    PassForgeEncrypted("Tesseract Encrypted Backup", requiresPassword = true),
+    PassForgeJson("Tesseract JSON Backup"),
     ProtonPassJson("Proton Pass Export (JSON/ZIP)"),
     BitwardenJson("Bitwarden JSON"),
     OnePassword1Pux("1Password Export (.1pux/.1pif)"),

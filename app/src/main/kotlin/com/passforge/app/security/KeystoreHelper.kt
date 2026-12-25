@@ -91,7 +91,7 @@ object KeystoreHelper {
 
     fun promptBiometric(
         activity: FragmentActivity,
-        title: String = "Unlock PassForge",
+        title: String = "Unlock Tesseract",
         subtitle: String = "Verify your identity to access your vault",
         onSuccess: () -> Unit,
         onError: (String) -> Unit

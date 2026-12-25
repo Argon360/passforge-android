@@ -95,8 +95,8 @@ class PassForgeAutofillService : AutofillService() {
                 unlockIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val presentation = createTextPresentation("Unlock PassForge", "Tap to unlock & autofill")
-            val inline = createInlinePresentation(nextInlineSpec(), pending, "Unlock PassForge")
+            val presentation = createTextPresentation("Unlock Tesseract", "Tap to unlock & autofill")
+            val inline = createInlinePresentation(nextInlineSpec(), pending, "Unlock Tesseract")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val presBuilder = Presentations.Builder()
                     .setMenuPresentation(presentation)
@@ -141,7 +141,7 @@ class PassForgeAutofillService : AutofillService() {
                 }
             }
 
-            // Always offer "Open PassForge" picker dataset so users can choose any stored credential
+            // Always offer "Open Tesseract" picker dataset so users can choose any stored credential
             val pickerIntent = Intent(this, AutofillPickerActivity::class.java).apply {
                 putExtra(AutofillPickerActivity.EXTRA_PACKAGE, parsed.packageName)
                 putExtra(AutofillPickerActivity.EXTRA_DOMAIN, parsed.webDomain)
@@ -154,8 +154,8 @@ class PassForgeAutofillService : AutofillService() {
                 pickerIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val pres = createTextPresentation("Open PassForge", "Search all logins")
-            val inline = createInlinePresentation(nextInlineSpec(), pendingPicker, "PassForge...")
+            val pres = createTextPresentation("Open Tesseract", "Search all logins")
+            val inline = createInlinePresentation(nextInlineSpec(), pendingPicker, "Tesseract...")
             val pickerDs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val pBuilder = Presentations.Builder()
                     .setMenuPresentation(pres)

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">PassForge</string>
-    <string name="autofill_service_label">PassForge Autofill</string>
-    <string name="passkey_service_label">PassForge Passkeys</string>
-    <string name="quick_tile_label">PassForge Lock</string>
+    <string name="app_name">Tesseract</string>
+    <string name="autofill_service_label">Tesseract Autofill</string>
+    <string name="passkey_service_label">Tesseract Passkeys</string>
+    <string name="quick_tile_label">Tesseract Lock</string>
     <string name="shortcut_new_login">New Login</string>
     <string name="shortcut_generate">Generate Password</string>
     <string name="shortcut_authenticator">2FA Codes</string>

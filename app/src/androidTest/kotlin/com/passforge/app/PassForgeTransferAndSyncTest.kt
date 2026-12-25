@@ -159,7 +159,7 @@ class PassForgeTransferAndSyncTest {
             // Inspect & re-import encrypted backup and verify primary vault stays primary
             assertEquals(ImportFormat.PassForgeEncrypted, repo.inspectImportUri(encUri).getOrThrow())
             val encMsg = repo.importFromUri(encUri, primaryVaultId, "Backup!123").getOrThrow()
-            assertTrue(encMsg.contains("PassForge Encrypted Backup"))
+            assertTrue(encMsg.contains("Tesseract Encrypted Backup"))
             val afterEnc = repo.authState.value as VaultAuthState.Unlocked
             assertTrue(afterEnc.vaults.any { it.isPrimary })
 
@@ -456,7 +456,7 @@ class PassForgeTransferAndSyncTest {
     fun autofillSettingsUiAndParserBehaviorWork() {
         composeRule.onNodeWithText("Settings").performClick()
         composeRule.onNodeWithText("Autofill & Clipboard").performClick()
-        composeRule.onNodeWithText("Set PassForge as Android Autofill Service").assertIsDisplayed()
+        composeRule.onNodeWithText("Set Tesseract as Android Autofill Service").assertIsDisplayed()
         composeRule.onNodeWithText("Using Google Chrome?", substring = true).assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Vaults").performClick()

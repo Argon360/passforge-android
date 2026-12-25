@@ -1,6 +1,6 @@
-# PassForge User Manual
+# Tesseract User Manual
 
-PassForge is an open-source, offline-first password manager for Android (plus a companion desktop JVM CLI) using client-side Argon2id + AES-256-GCM encryption and optional encrypted sync over a private Git repository.
+Tesseract is an open-source, offline-first password manager for Android (plus a companion desktop JVM CLI) using client-side Argon2id + AES-256-GCM encryption and optional encrypted sync over a private Git repository.
 
 ---
 
@@ -11,13 +11,13 @@ PassForge is an open-source, offline-first password manager for Android (plus a 
 2. Enter a **Primary Vault Name** (defaults to `Personal`).
 3. Enter a **Master Password** (minimum `8` characters; a live strength bar shows `Vulnerable`, `Weak`, or `Strong`).
 4. Confirm the password and tap **Create Encrypted Vault**.
-   - PassForge derives a 256-bit Master Key via **Argon2id**, wraps a random 256-bit Root Key with domain-separated `AES-256-GCM`, and initializes the encrypted local SQLite database.
+   - Tesseract derives a 256-bit Master Key via **Argon2id**, wraps a random 256-bit Root Key with domain-separated `AES-256-GCM`, and initializes the encrypted local SQLite database.
 
 ### Option B: Restore from a Private Git Repository
 1. Tap the **Restore Git** tab.
 2. Enter your **Private Git Repo HTTPS URL**, **Branch** (`main`), **Username** (`git`), and **Personal Access Token (PAT)**.
 3. Enter your **Vault Master Password** and tap **Restore from Private Git**.
-4. PassForge clones the encrypted repository, verifies your password against `manifest.json`, and loads vaults, folders, items, attachments, and password history onto the device.
+4. Tesseract clones the encrypted repository, verifies your password against `manifest.json`, and loads vaults, folders, items, attachments, and password history onto the device.
 
 ### Unlocking an Existing Vault
 - Depending on your **Settings → Security & App Lock** configuration, unlock with **Biometrics / Device Credential**, **PIN Code**, **Master Password** (plus optional **Extra Password**), or **None**.
@@ -42,8 +42,8 @@ PassForge is an open-source, offline-first password manager for Android (plus a 
 - **Long-Press Multi-Select:** Long-press any item row to enter selection mode, then use **Select All**, **Move Selected** (to another vault/folder), or **Trash Selected** in the top bar.
 - **Top Bar Actions:**
   - **Cloud Upload (Push to Private Repo):** Immediately merges and pushes encrypted vault changes to your configured private Git repository.
-  - **Lock (`🔒`):** Wipes decrypted keys from memory and locks PassForge.
-- **System Shortcuts & Quick Tile:** Long-press the PassForge launcher icon for shortcuts (*New Login*, *Generate Password*, *2FA Codes*, *Lock Vault*), or add the PassForge tile to Android Quick Settings for 1-tap vault locking/opening.
+  - **Lock (`🔒`):** Wipes decrypted keys from memory and locks Tesseract.
+- **System Shortcuts & Quick Tile:** Long-press the Tesseract launcher icon for shortcuts (*New Login*, *Generate Password*, *2FA Codes*, *Lock Vault*), or add the Tesseract tile to Android Quick Settings for 1-tap vault locking/opening.
 
 ### Sync Conflict Resolution
 If two devices edit the same item offline before syncing, Vaults displays a red conflict banner. Tap it to inspect local vs. remote timestamps/titles and choose **Keep Local Version**, **Keep Remote Version**, or **Keep Both Copies**.
@@ -103,16 +103,16 @@ Tap **`+`** on the Vaults screen to create:
 - Configure **Auto-Lock Timeout** (`Immediate`, `1 min`, `5 min`, `1 hr`), **Set/Change PIN**, **Extra Password**, **Change Master Password**, **Allow Screenshots & Recents Preview** (`Off` enforces `FLAG_SECURE`), **Hide Screen in App Switcher**, and **Wipe Local Vault on Failed Unlocks** (`Off`, `5`, `10`, `20`).
 
 ### Autofill & Clipboard
-- **Set PassForge as Android Autofill Service:** Select **PassForge** in Android System Settings. A live status banner updates on return to confirm activation.
+- **Set Tesseract as Android Autofill Service:** Select **Tesseract** in Android System Settings. A live status banner updates on return to confirm activation.
 - **Google Chrome Users:** Open **Chrome → Settings → Autofill services**, select **Autofill using another service**, and restart Chrome so third-party password managers can display suggestions in Chrome.
-- **Enable PassForge for Passkeys & Passwords (Android 14+):** Enable PassForge under system Credential Manager provider settings.
+- **Enable Tesseract for Passkeys & Passwords (Android 14+):** Enable Tesseract under system Credential Manager provider settings.
 - Toggle **Autosave prompt on login**, **Auto-copy 2FA code on autofill**, and **Clear Clipboard Automatically** (`Never`, `1 min`, `3 min`).
 
 ### Private Git Encrypted Sync
 - Enter your private Git HTTPS URL, branch, username, and PAT, tap **Save Config** or **Push to Repo**, and optionally enable **Auto-sync on vault changes & unlock**.
 
 ### Import & Export Backups
-- **Import Passwords / Vault:** Auto-detects PassForge (`.enc.json`, `.json`), Proton Pass (`.zip`, `.json`), Bitwarden (`.json`, `.csv`), 1Password (`.1pux`, `.1pif`, `.csv`), KeePass (`.xml`, `.csv`), Chrome/Edge/Brave/Firefox, Apple Passwords, LastPass, Dashlane, and Keeper.
+- **Import Passwords / Vault:** Auto-detects Tesseract (`.enc.json`, `.json`), Proton Pass (`.zip`, `.json`), Bitwarden (`.json`, `.csv`), 1Password (`.1pux`, `.1pif`, `.csv`), KeePass (`.xml`, `.csv`), Chrome/Edge/Brave/Firefox, Apple Passwords, LastPass, Dashlane, and Keeper.
 - **Paste Backup / CSV / JSON Text:** Paste exported CSV, JSON, or XML text directly in memory without touching disk.
 - **Export Enc / Export JSON / Export CSV:** Save encrypted backups, portable JSON archives, or CSV logins via Android's document saver.
 

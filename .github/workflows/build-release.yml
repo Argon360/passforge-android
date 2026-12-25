@@ -1,4 +1,4 @@
-name: Build & Publish PassForge APK
+name: Build & Publish Tesseract APK
 
 on:
   push:
@@ -91,7 +91,7 @@ jobs:
             SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
             VARIANT="debug"
           fi
-          APK_NAME="PassForge-v${{ steps.meta.outputs.version_name }}-${VARIANT}.apk"
+          APK_NAME="Tesseract-v${{ steps.meta.outputs.version_name }}-${VARIANT}.apk"
           cp "$SRC_APK" "dist/${APK_NAME}"
           (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
           echo "apk_path=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
@@ -150,7 +150,7 @@ jobs:
           NOTES_FILE="${{ runner.temp }}/release-notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" \
-              --title "PassForge ${TAG}" \
+              --title "Tesseract ${TAG}" \
               --notes-file "$NOTES_FILE" \
               --latest
             gh release upload "$TAG" \
@@ -161,7 +161,7 @@ jobs:
             gh release create "$TAG" \
               "${{ steps.package.outputs.apk_path }}" \
               "${{ steps.package.outputs.sha_path }}" \
-              --title "PassForge ${TAG}" \
+              --title "Tesseract ${TAG}" \
               --notes-file "$NOTES_FILE" \
               --target "${GITHUB_SHA}" \
               --latest
