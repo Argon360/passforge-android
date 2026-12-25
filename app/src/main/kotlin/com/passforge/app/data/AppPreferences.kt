@@ -41,6 +41,7 @@ enum class UiStyle(val label: String) {
 }
 
 enum class ThemePalette(val label: String) {
+    Tesseract("Tesseract"),
     AuroraViolet("Aurora Violet"),
     MaterialHue3("Material Hue 3"),
     CobaltIce("Cobalt Ice"),
@@ -60,7 +61,7 @@ data class PassForgeSettings(
     val allowScreenshots: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.Dark,
     val uiStyle: UiStyle = UiStyle.LiquidGlass,
-    val themePalette: ThemePalette = ThemePalette.AuroraViolet,
+    val themePalette: ThemePalette = ThemePalette.Tesseract,
     val aliasDefaultDomain: String = "alias.local",
     val gitRemoteUrl: String = "",
     val gitBranch: String = "main",
